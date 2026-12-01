@@ -181,6 +181,85 @@ pub(crate) async fn navdata_update(
     Ok(())
 }
 
+#[tauri::command]
+pub(crate) async fn navdata_debug(
+    state: State<'_, AppState>,
+    prefs: State<'_, PreferencesStore>,
+    nav: State<'_, NavigraphState>,
+    args: Args<cmd::NavdataDebug>,
+) -> Out<cmd::NavdataDebug> {
+    use infinity_ipc::navigraph::{NavdataDebug, NavdataDebugPackage, NavdataDebugProduct};
+    use infinity_navigraph::NavdataPackage;
+
+    let account = nav.account()?;
+    let catalog = state.catalog(args).await?;
+    let locator = paths::locate(&prefs.load().await?).await?;
+    let bearer = account.bearer().await?;
+    let body = account.client().navdata_packages_body(&bearer).await?;
+
+    let (packages, parse_error) = match serde_json::from_str::<Vec<NavdataPackage>>(&body) {
+        Ok(p) => (p, None),
+        Err(e) => (Vec::new(), Some(e.to_string())),
+    };
+    // Signed download URLs never leave the backend. A body that is not JSON
+    // cannot be redacted by key, so only its head is shown.
+    let raw = match serde_json::from_str::<serde_json::Value>(&body) {
+        Ok(mut v) => {
+            infinity_navigraph::redact_signed_urls(&mut v);
+            serde_json::to_string_pretty(&v).unwrap_or_default()
+        }
+        Err(_) => body.chars().take(500).collect(),
+    };
+
+    let products = catalog
+        .products
+        .iter()
+        .map(|p| {
+            let spec = p.navdata.as_ref();
+            let format = spec.and_then(|s| s.format.clone());
+            let package_match = spec.and_then(|s| s.package_match.clone());
+            let matched = spec
+                .and_then(|_| {
+                    infinity_navigraph::select_package(
+                        &packages,
+                        format.as_deref(),
+                        package_match.as_deref(),
+                    )
+                })
+                .map(|pkg| pkg.description.clone());
+            NavdataDebugProduct {
+                product_id: p.id.clone(),
+                product_name: p.name.clone(),
+                declares_navdata: spec.is_some(),
+                format,
+                package_match,
+                work_dir: work_folder(&locator, p).map(|w| w.display().to_string()),
+                matched,
+            }
+        })
+        .collect();
+
+    Ok(NavdataDebug {
+        scopes: infinity_navigraph::token_scopes(&bearer),
+        subscriptions: infinity_navigraph::token_subscriptions(&bearer),
+        raw,
+        parse_error,
+        packages: packages
+            .into_iter()
+            .map(|p| NavdataDebugPackage {
+                package_id: p.package_id,
+                cycle: p.cycle,
+                revision: p.revision,
+                description: p.description,
+                format: p.format,
+                package_status: p.package_status,
+                files: p.files.into_iter().map(|f| f.key).collect(),
+            })
+            .collect(),
+        products,
+    })
+}
+
 fn work_folder(
     locator: &infinity_sim_paths::Locator,
     product: &Product,

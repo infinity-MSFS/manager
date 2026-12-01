@@ -36,8 +36,8 @@ pub use infinity_ipc::navigraph::{
 };
 pub use install::{NavdataProgress, download_client, install_navdata};
 pub use navdata::{
-    CycleJson, NavdataPackage, NavdataPackageFile, airac_validity, is_update, select_package,
-    sha256_hex,
+    CycleJson, NavdataPackage, NavdataPackageFile, airac_validity, is_update, redact_signed_urls,
+    select_package, sha256_hex,
 };
 pub use secret::Secret;
 pub use store::{

@@ -60,6 +60,23 @@ pub fn sha256_hex(hash: &str) -> Option<String> {
     (h.len() == 64 && h.bytes().all(|b| b.is_ascii_hexdigit())).then(|| h.to_ascii_lowercase())
 }
 
+/// Blanks every `signed_url` in a packages response, so it can be shown.
+pub fn redact_signed_urls(value: &mut serde_json::Value) {
+    match value {
+        serde_json::Value::Object(map) => {
+            for (key, v) in map.iter_mut() {
+                if key == "signed_url" {
+                    *v = serde_json::Value::String("[redacted]".into());
+                } else {
+                    redact_signed_urls(v);
+                }
+            }
+        }
+        serde_json::Value::Array(items) => items.iter_mut().for_each(redact_signed_urls),
+        _ => {}
+    }
+}
+
 /// The `cycle.json` describing an installed package.
 pub(crate) fn cycle_json_for(pkg: &NavdataPackage) -> CycleJson {
     CycleJson {

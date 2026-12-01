@@ -1,13 +1,14 @@
 use infinity_ipc::IpcErrorCode;
-use infinity_ipc::catalog::{ChangelogEntry, OwnershipPolicy, Product};
+use infinity_ipc::catalog::{ChangelogEntry, OwnershipPolicy, Product, ProductId};
 use infinity_ipc::commands as cmd;
 use infinity_ipc::dto::Channel;
 use infinity_ui::prelude::*;
 use leptos_router::hooks::use_navigate;
+use wasm_bindgen::JsCast;
 
 use super::install::{InstallControls, human_bytes};
 use super::{ErrorNote, Page};
-use crate::editorial::{EYEBROW, HeaderStat, HoverRule, PageHead, SectionLabel};
+use crate::editorial::{EYEBROW, HeaderStat, HoverRule, PageHead};
 use crate::ipc;
 use crate::markdown::Markdown;
 use crate::routes;
@@ -41,6 +42,12 @@ pub(crate) fn Library() -> impl IntoView {
         _ => "—".to_owned(),
     });
     let channel_label = Signal::derive(move || title_case(channel.get()));
+    // A memo, so only a change to the order itself redraws the rows.
+    let saved_order = Memo::new(move |_| app.prefs.with(|p| p.library_order.clone()));
+    let arranging = RwSignal::new(false);
+    let can_arrange = Signal::derive(move || {
+        !arranging.get() && matches!(visible.get(), Some(Ok(p)) if p.len() > 1)
+    });
 
     view! {
         <Page>
@@ -65,7 +72,29 @@ pub(crate) fn Library() -> impl IntoView {
                     .filter(|e| e.code != IpcErrorCode::Unsupported)
                     .map(|e| view! { <div class="mb-10"><ErrorNote error=e /></div> })
             }}
-            <SectionLabel num="01" label="Products" />
+            <div class="mb-8 flex items-center gap-4">
+                <div class=cn!("flex flex-1 items-center gap-4", EYEBROW)>
+                    <span class="text-accent-400/80">"01"</span>
+                    <span>"Products"</span>
+                    <span class="h-px flex-1 bg-white/10"></span>
+                </div>
+                {move || {
+                    can_arrange
+                        .get()
+                        .then(|| {
+                            view! {
+                                <Button
+                                    variant=Variant::Ghost
+                                    size=Size::Sm
+                                    icon=GRIP
+                                    on_click=Callback::new(move |()| arranging.set(true))
+                                >
+                                    "Reorder"
+                                </Button>
+                            }
+                        })
+                }}
+            </div>
             <Suspense fallback=|| view! { <RowsSkeleton /> }>
                 {move || {
                     visible
@@ -74,7 +103,14 @@ pub(crate) fn Library() -> impl IntoView {
                             Ok(products) if products.is_empty() => {
                                 view! { <Empty /> }.into_any()
                             }
+                            Ok(products) if arranging.get() => {
+                                let catalog_order = products.iter().map(|p| p.id.clone()).collect();
+                                let products = in_saved_order(products, &saved_order.get_untracked());
+                                view! { <Arrange products=products catalog_order=catalog_order open=arranging /> }
+                                    .into_any()
+                            }
                             Ok(products) => {
+                                let products = in_saved_order(products, &saved_order.get());
                                 view! {
                                     <div class="flex flex-col gap-10">
                                         {products
@@ -93,6 +129,317 @@ pub(crate) fn Library() -> impl IntoView {
                 }}
             </Suspense>
         </Page>
+    }
+}
+
+/// Lucide's `grip-vertical`.
+const GRIP: IconData = IconData::new(
+    r#"<circle cx="9" cy="12" r="1"/><circle cx="9" cy="5" r="1"/><circle cx="9" cy="19" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="15" cy="5" r="1"/><circle cx="15" cy="19" r="1"/>"#,
+);
+
+/// Products the saved order names come first, as it has them; the rest keep
+/// catalog order behind them, so a new product lands at the end.
+fn in_saved_order(mut products: Vec<Product>, order: &[ProductId]) -> Vec<Product> {
+    products.sort_by_key(|p| {
+        order
+            .iter()
+            .position(|id| *id == p.id)
+            .unwrap_or(usize::MAX)
+    });
+    products
+}
+
+/// What to save for an arrangement. Catalog order saves as nothing, so the
+/// library goes back to following the catalog. Ids the old order named that
+/// are not on screen (another channel, a signed-out account) keep their
+/// place behind the arranged ones.
+fn order_to_save(
+    arranged: Vec<ProductId>,
+    catalog: &[ProductId],
+    previous: &[ProductId],
+) -> Vec<ProductId> {
+    if arranged == catalog {
+        return Vec::new();
+    }
+    let hidden: Vec<ProductId> = previous
+        .iter()
+        .filter(|id| !arranged.contains(id))
+        .cloned()
+        .collect();
+    arranged.into_iter().chain(hidden).collect()
+}
+
+/// Height of an arrange row and the gap under it, in px. Rows are a fixed
+/// size so a drag is plain arithmetic, with nothing to measure.
+const ROW: i32 = 64;
+const STEP: i32 = ROW + 8;
+
+/// A row being dragged: where it started and how far the pointer has gone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Drag {
+    from: i32,
+    start_y: i32,
+    dy: i32,
+}
+
+impl Drag {
+    /// The dragged row's offset, held inside the list.
+    fn offset(self, len: i32) -> i32 {
+        self.dy
+            .clamp(-self.from * STEP, (len - 1 - self.from).max(0) * STEP)
+    }
+
+    /// The slot the row would drop into: the nearest one.
+    fn to(self, len: i32) -> i32 {
+        self.from + (self.offset(len) + STEP / 2).div_euclid(STEP)
+    }
+
+    /// How many slots row `i` steps aside to make room: -1, 0 or 1.
+    fn shift(self, i: i32, len: i32) -> i32 {
+        let to = self.to(len);
+        if self.from < i && i <= to {
+            -1
+        } else if to <= i && i < self.from {
+            1
+        } else {
+            0
+        }
+    }
+}
+
+fn move_item<T>(items: &mut Vec<T>, from: i32, to: i32) {
+    let (Ok(from), Ok(to)) = (usize::try_from(from), usize::try_from(to)) else {
+        return;
+    };
+    if from != to && from < items.len() && to < items.len() {
+        let item = items.remove(from);
+        items.insert(to, item);
+    }
+}
+
+/// The library as a compact list to drag into order. Nothing is saved until
+/// Save; `open` is cleared on the way out.
+#[component]
+fn Arrange(
+    products: Vec<Product>,
+    catalog_order: Vec<ProductId>,
+    open: RwSignal<bool>,
+) -> impl IntoView {
+    let app = use_app();
+    let reduce_motion = app.reduce_motion();
+    let len = i32::try_from(products.len()).unwrap_or(i32::MAX);
+    let initial = StoredValue::new(products.iter().map(|p| p.id.clone()).collect::<Vec<_>>());
+    let catalog_order = StoredValue::new(catalog_order);
+    let items = RwSignal::new(products);
+    let drag = RwSignal::new(None::<Drag>);
+    let error = RwSignal::new(None);
+    let saving = RwSignal::new(false);
+
+    let ids = move || items.with(|all| all.iter().map(|p| p.id.clone()).collect::<Vec<_>>());
+    let changed = Signal::derive(move || initial.with_value(|i| *i != ids()));
+    let is_default = Signal::derive(move || catalog_order.with_value(|c| *c == ids()));
+
+    let reset = move |()| {
+        items.update(|all| {
+            catalog_order.with_value(|order| {
+                all.sort_by_key(|p| order.iter().position(|id| *id == p.id));
+            });
+        });
+    };
+    let save = move |()| {
+        let mut prefs = app.prefs.get_untracked();
+        prefs.library_order =
+            catalog_order.with_value(|catalog| order_to_save(ids(), catalog, &prefs.library_order));
+        saving.set(true);
+        leptos::task::spawn_local(async move {
+            match ipc::invoke::<cmd::PrefsSave>(&prefs).await {
+                Ok(()) => open.set(false),
+                Err(e) => {
+                    saving.set(false);
+                    error.set(Some(e));
+                }
+            }
+        });
+    };
+
+    view! {
+        <div>
+            <div class="mb-5 flex flex-wrap items-center justify-between gap-4">
+                <p class="text-sm font-light text-white/55">
+                    "Drag products into the order you want, or focus one and use the arrow keys."
+                </p>
+                <div class="flex items-center gap-2">
+                    <Button
+                        variant=Variant::Ghost
+                        size=Size::Sm
+                        disabled=is_default
+                        on_click=Callback::new(reset)
+                    >
+                        "Reset"
+                    </Button>
+                    <Button
+                        variant=Variant::Ghost
+                        size=Size::Sm
+                        on_click=Callback::new(move |()| open.set(false))
+                    >
+                        "Cancel"
+                    </Button>
+                    <Button
+                        variant=Variant::Solid
+                        size=Size::Sm
+                        icon=icons::CHECK
+                        loading=saving
+                        disabled=Signal::derive(move || !changed.get())
+                        on_click=Callback::new(save)
+                    >
+                        "Save order"
+                    </Button>
+                </div>
+            </div>
+            {move || error.get().map(|e| view! { <div class="mb-5"><ErrorNote error=e /></div> })}
+            <ol class="flex flex-col gap-2">
+                <For each=move || items.get() key=|p| p.id.clone() let:product>
+                    <ArrangeRow product=product items=items drag=drag len=len reduce_motion=reduce_motion />
+                </For>
+            </ol>
+        </div>
+    }
+}
+
+#[component]
+fn ArrangeRow(
+    product: Product,
+    items: RwSignal<Vec<Product>>,
+    drag: RwSignal<Option<Drag>>,
+    len: i32,
+    reduce_motion: Signal<bool>,
+) -> impl IntoView {
+    let app = use_app();
+    let id = StoredValue::new(product.id.clone());
+    let named = StoredValue::new(product.clone());
+    let shown_name = move || named.with_value(|p| app.product_name(p));
+    // The row's place in the list; it changes as rows are dropped.
+    let index = Signal::derive(move || {
+        items
+            .with(|all| id.with_value(|id| all.iter().position(|p| p.id == *id)))
+            .and_then(|i| i32::try_from(i).ok())
+            .unwrap_or(0)
+    });
+    let dragging = Signal::derive(move || drag.get().is_some_and(|d| d.from == index.get()));
+    // Where the row would sit if the drag ended now.
+    let slot = Signal::derive(move || {
+        let i = index.get();
+        match drag.get() {
+            Some(d) if d.from == i => d.to(len),
+            Some(d) => i + d.shift(i, len),
+            None => i,
+        }
+    });
+    let style = move || {
+        let i = index.get();
+        let offset = match drag.get() {
+            Some(d) if d.from == i => d.offset(len),
+            Some(d) => d.shift(i, len) * STEP,
+            None => 0,
+        };
+        format!("height:{ROW}px;transform:translate3d(0,{offset}px,0)")
+    };
+    let class = move || {
+        cn!(
+            "relative flex cursor-grab touch-none items-center gap-4 rounded-sm border px-4 select-none",
+            "outline-none focus-visible:border-accent-400/60",
+            if dragging.get() {
+                "z-10 cursor-grabbing border-accent-400/50 bg-accent-500/15 shadow-2xl shadow-black/50"
+            } else {
+                "border-white/10 bg-white/[0.03] hover:border-white/20 hover:bg-white/[0.05]"
+            },
+            // Rows glide aside only while a drag is on: the drop itself
+            // re-places them, and must not animate back from the offset.
+            (drag.get().is_some() && !dragging.get() && !reduce_motion.get())
+                .then_some("transition-transform duration-200 ease-out"),
+        )
+    };
+
+    let on_down = move |ev: leptos::ev::PointerEvent| {
+        if ev.button() != 0 || drag.get_untracked().is_some() {
+            return;
+        }
+        // Capture, so the row keeps the pointer wherever it goes.
+        if let Some(el) = ev
+            .current_target()
+            .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
+        {
+            let _ = el.set_pointer_capture(ev.pointer_id());
+        }
+        drag.set(Some(Drag {
+            from: index.get_untracked(),
+            start_y: ev.client_y(),
+            dy: 0,
+        }));
+    };
+    let on_move = move |ev: leptos::ev::PointerEvent| {
+        if dragging.get_untracked() {
+            drag.update(|d| {
+                if let Some(d) = d {
+                    d.dy = ev.client_y() - d.start_y;
+                }
+            });
+        }
+    };
+    let on_up = move |_: leptos::ev::PointerEvent| {
+        if !dragging.get_untracked() {
+            return;
+        }
+        if let Some(d) = drag.get_untracked() {
+            drag.set(None);
+            items.update(|all| move_item(all, d.from, d.to(len)));
+        }
+    };
+    let on_key = move |ev: leptos::ev::KeyboardEvent| {
+        let by = match ev.key().as_str() {
+            "ArrowUp" => -1,
+            "ArrowDown" => 1,
+            _ => return,
+        };
+        ev.prevent_default();
+        let from = index.get_untracked();
+        items.update(|all| move_item(all, from, from + by));
+        // Moving the row in the DOM drops its focus; hand it back.
+        if let Some(el) = ev
+            .current_target()
+            .and_then(|t| t.dyn_into::<web_sys::HtmlElement>().ok())
+        {
+            request_animation_frame(move || {
+                let _ = el.focus();
+            });
+        }
+    };
+
+    view! {
+        <li
+            tabindex="0"
+            class=class
+            style=style
+            aria-label=move || format!("{}, position {} of {len}", shown_name(), slot.get() + 1)
+            on:pointerdown=on_down
+            on:pointermove=on_move
+            on:pointerup=on_up
+            on:pointercancel=on_up
+            on:keydown=on_key
+        >
+            <Icon icon=GRIP class="h-4 w-4 text-white/30" />
+            <span class="w-6 font-mono text-[11px] text-accent-400/80">
+                {move || format!("{:02}", slot.get() + 1)}
+            </span>
+            <div class="pointer-events-none aspect-video h-10 shrink-0 overflow-hidden rounded-sm border border-white/10 bg-white/5">
+                {product
+                    .image_src
+                    .clone()
+                    .map(|src| view! { <img src=src alt="" draggable="false" class="h-full w-full object-cover" /> })}
+            </div>
+            <span class="min-w-0 flex-1 truncate font-medium tracking-tight">{shown_name}</span>
+            <span class=cn!(EYEBROW, "hidden text-white/40 sm:block")>{product.vendor.clone()}</span>
+        </li>
     }
 }
 
@@ -337,5 +684,66 @@ fn RowsSkeleton() -> impl IntoView {
                 })
                 .collect_view()}
         </div>
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ids(list: &[&str]) -> Vec<ProductId> {
+        list.iter().map(|s| (*s).to_owned()).collect()
+    }
+
+    #[test]
+    fn nearest_slot_wins_and_stays_in_the_list() {
+        let drag = |from, dy| Drag {
+            from,
+            start_y: 0,
+            dy,
+        };
+        assert_eq!(drag(1, 0).to(4), 1);
+        assert_eq!(drag(1, STEP / 2 - 1).to(4), 1);
+        assert_eq!(drag(1, STEP / 2).to(4), 2);
+        assert_eq!(drag(1, -STEP).to(4), 0);
+        assert_eq!(drag(1, -9 * STEP).to(4), 0);
+        assert_eq!(drag(1, 9 * STEP).to(4), 3);
+        assert_eq!(drag(1, 9 * STEP).offset(4), 2 * STEP);
+    }
+
+    #[test]
+    fn rows_between_step_aside() {
+        let down = Drag {
+            from: 0,
+            start_y: 0,
+            dy: 2 * STEP,
+        };
+        assert_eq!([1, 2, 3].map(|i| down.shift(i, 4)), [-1, -1, 0]);
+        let up = Drag {
+            from: 3,
+            start_y: 0,
+            dy: -2 * STEP,
+        };
+        assert_eq!([0, 1, 2].map(|i| up.shift(i, 4)), [0, 1, 1]);
+    }
+
+    #[test]
+    fn move_item_reorders_and_ignores_out_of_range() {
+        let mut v = vec!['a', 'b', 'c', 'd'];
+        move_item(&mut v, 0, 2);
+        assert_eq!(v, ['b', 'c', 'a', 'd']);
+        move_item(&mut v, 3, 4);
+        move_item(&mut v, 0, -1);
+        assert_eq!(v, ['b', 'c', 'a', 'd']);
+    }
+
+    #[test]
+    fn saved_order_is_empty_for_catalog_order_and_keeps_hidden_ids() {
+        let catalog = ids(&["a", "b", "c"]);
+        assert!(order_to_save(ids(&["a", "b", "c"]), &catalog, &ids(&["c", "a"])).is_empty());
+        assert_eq!(
+            order_to_save(ids(&["c", "a", "b"]), &catalog, &ids(&["x", "a", "y"])),
+            ids(&["c", "a", "b", "x", "y"]),
+        );
     }
 }

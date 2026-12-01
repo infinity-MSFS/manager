@@ -327,6 +327,20 @@ impl NavigraphClient {
     /// `GET /v1/navdata/packages`: the packages this client may hand out to
     /// the linked user.
     pub async fn navdata_packages(&self, bearer: &Secret) -> Result<Vec<NavdataPackage>> {
+        let body = self.navdata_packages_body(bearer).await?;
+        serde_json::from_str(&body).map_err(|e| {
+            let head: String = body.chars().take(500).collect();
+            NavigraphError::Api {
+                status: 200,
+                body: format!("unexpected packages response ({e}): {head}"),
+            }
+        })
+    }
+
+    /// The `GET /v1/navdata/packages` body as sent, for diagnostics. It
+    /// carries signed download URLs: redact it
+    /// ([`redact_signed_urls`](crate::redact_signed_urls)) before showing it.
+    pub async fn navdata_packages_body(&self, bearer: &Secret) -> Result<String> {
         let url = endpoint(&self.endpoints.api, &["v1", "navdata", "packages"])?;
         let resp = self
             .http
@@ -335,16 +349,7 @@ impl NavigraphClient {
             .send()
             .await?;
         match resp.status().as_u16() {
-            200 => {
-                let body = resp.text().await?;
-                serde_json::from_str(&body).map_err(|e| {
-                    let head: String = body.chars().take(500).collect();
-                    NavigraphError::Api {
-                        status: 200,
-                        body: format!("unexpected packages response ({e}): {head}"),
-                    }
-                })
-            }
+            200 => Ok(resp.text().await?),
             401 => Err(NavigraphError::Unauthorized),
             403 => Err(NavigraphError::NoSubscription),
             _ => Err(api_error(resp).await),

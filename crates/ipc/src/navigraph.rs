@@ -85,6 +85,54 @@ pub struct NavdataReport {
     pub items: Vec<NavdataItem>,
 }
 
+/// One package of `navdata_debug`, as Navigraph lists it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NavdataDebugPackage {
+    pub package_id: String,
+    pub cycle: String,
+    pub revision: String,
+    pub description: String,
+    pub format: String,
+    pub package_status: String,
+    /// File keys (names), never their download URLs.
+    pub files: Vec<String>,
+}
+
+/// One catalog product of `navdata_debug`: its navdata filters and what
+/// they select.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NavdataDebugProduct {
+    pub product_id: String,
+    pub product_name: String,
+    /// The catalog entry has a `navdata` block.
+    pub declares_navdata: bool,
+    pub format: Option<String>,
+    pub package_match: Option<String>,
+    /// The aircraft's work folder, when it was found.
+    pub work_dir: Option<String>,
+    /// Description of the package the filters select.
+    pub matched: Option<String>,
+}
+
+/// `navdata_debug`: what Navigraph returns for the linked account, beside
+/// what each product asks for.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NavdataDebug {
+    /// The access token's `scope` claim; `None` when it carries none.
+    pub scopes: Option<Vec<String>>,
+    /// The access token's `subscriptions` claim.
+    pub subscriptions: Option<Vec<String>>,
+    /// The response body, pretty-printed, signed URLs redacted.
+    pub raw: String,
+    /// Why `raw` did not parse as a package list.
+    pub parse_error: Option<String>,
+    pub packages: Vec<NavdataDebugPackage>,
+    pub products: Vec<NavdataDebugProduct>,
+}
+
 /// `NavigationData/cycle.json`, in the format Navigraph Hub writes, so a
 /// package installed by either tool is recognised by the other.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

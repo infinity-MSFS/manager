@@ -149,6 +149,9 @@ define_commands! {
     /// Installs the latest navdata into an aircraft. Progress arrives as
     /// [`crate::events::JobChanged`] for the job `navdata-<productId>`.
     navdata_update => NavdataUpdate(dto::ProductRef) -> ();
+    /// Diagnostics: Navigraph's package list for the linked account beside
+    /// each product's navdata filters.
+    navdata_debug => NavdataDebug(dto::Channel) -> navigraph::NavdataDebug;
 
     /// Saves the SimBrief pilot ID after checking its form; `None` clears it.
     simbrief_set_pilot_id => SimBriefSetPilotId(Option<String>) -> ();

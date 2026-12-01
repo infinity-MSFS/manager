@@ -135,6 +135,10 @@ pub struct Preferences {
     /// `closeBehavior` (v3 kept it in the webview's localStorage).
     #[serde(default, skip_serializing_if = "CloseBehavior::is_default")]
     pub close_behavior: CloseBehavior,
+    /// Product ids in the order the library lists them. Products it does
+    /// not name follow in catalog order; empty is catalog order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub library_order: Vec<String>,
     #[serde(flatten)]
     pub rest: serde_json::Map<String, serde_json::Value>,
 }

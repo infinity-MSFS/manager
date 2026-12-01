@@ -2,8 +2,7 @@ use infinity_ipc::commands as cmd;
 use infinity_ipc::dto::{Channel, SessionState};
 use infinity_ui::prelude::*;
 
-use super::{ErrorNote, Field, save_prefs};
-use crate::editorial::EYEBROW;
+use super::{ErrorNote, Field, choices, save_prefs};
 use crate::ipc;
 use crate::pages::library::title_case;
 use crate::routes;
@@ -107,35 +106,12 @@ pub(super) fn ChannelPicker() -> impl IntoView {
 
     view! {
         <div class="max-w-2xl">
-            <div class="grid grid-cols-3 border-t border-white/10">
-                {CHANNELS
-                    .into_iter()
-                    .map(|(channel, hint)| {
-                        let selected = move || current.get() == channel;
-                        view! {
-                            <button
-                                type="button"
-                                disabled=move || !allowed(channel)
-                                aria-pressed=move || selected().to_string()
-                                class=move || {
-                                    cn!(
-                                        "relative flex flex-col gap-1 border-b py-4 pr-4 text-left transition-colors disabled:opacity-35",
-                                        if selected() { "border-accent-400" } else { "border-white/10 hover:border-white/30" },
-                                    )
-                                }
-                                on:click=move |_| {
-                                    save_prefs(app, error, |p| p.channel = channel);
-                                }
-                            >
-                                <span class=move || {
-                                    cn!(EYEBROW, if selected() { "text-white" } else { "text-white/50" })
-                                }>{title_case(channel)}</span>
-                                <span class="text-sm font-light text-white/55">{hint}</span>
-                            </button>
-                        }
-                    })
-                    .collect_view()}
-            </div>
+            {choices(
+                CHANNELS.map(|(c, hint)| (c, title_case(c).to_string(), hint)),
+                Signal::derive(move || current.get()),
+                allowed,
+                move |c| save_prefs(app, error, |p| p.channel = c),
+            )}
             {move || error.get().map(|e| view! { <div class="mt-4"><ErrorNote error=e /></div> })}
         </div>
     }

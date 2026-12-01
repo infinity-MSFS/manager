@@ -3,8 +3,7 @@ use infinity_ipc::dto::{Preferences, Theme};
 use infinity_ui::prelude::*;
 use wasm_bindgen::JsCast;
 
-use super::{ErrorNote, save_prefs};
-use crate::editorial::EYEBROW;
+use super::{ErrorNote, choices, save_prefs};
 use crate::state::use_app;
 use crate::theme::Rgb;
 
@@ -53,32 +52,7 @@ pub(super) fn Appearance() -> impl IntoView {
         <div class="flex max-w-2xl flex-col gap-10">
             <div>
                 <span class="mb-4 block text-lg font-light">"Theme"</span>
-                <div class="grid grid-cols-3 border-t border-white/10">
-                    {THEMES
-                        .into_iter()
-                        .map(|(value, label, hint)| {
-                            let selected = move || theme.get() == value;
-                            view! {
-                                <button
-                                    type="button"
-                                    aria-pressed=move || selected().to_string()
-                                    class=move || {
-                                        cn!(
-                                            "flex flex-col gap-1 border-b py-4 pr-4 text-left transition-colors",
-                                            if selected() { "border-accent-400" } else { "border-white/10 hover:border-white/30" },
-                                        )
-                                    }
-                                    on:click=move |_| choose(value)
-                                >
-                                    <span class=move || cn!(EYEBROW, if selected() { "text-white" } else { "text-white/50" })>
-                                        {label}
-                                    </span>
-                                    <span class="text-sm font-light text-white/55">{hint}</span>
-                                </button>
-                            }
-                        })
-                        .collect_view()}
-                </div>
+                {choices(THEMES.map(|(t, l, h)| (t, l.to_owned(), h)), theme, |_| true, choose)}
                 <Show when=move || theme.get() == Theme::Custom>
                     <div class="mt-4">
                         <ColorField

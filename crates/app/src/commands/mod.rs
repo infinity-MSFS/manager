@@ -102,6 +102,7 @@ handlers![
     navigraph::navigraph_unlink,
     navigraph::navdata_status,
     navigraph::navdata_update,
+    navigraph::navdata_debug,
     simbrief::simbrief_set_pilot_id,
     simbrief::simbrief_fetch_plan,
     efb::efb_status,
