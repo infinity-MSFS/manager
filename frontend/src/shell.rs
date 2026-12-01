@@ -6,7 +6,7 @@ use leptos_router::hooks::{use_location, use_navigate};
 
 use crate::brand::InfinityMark;
 use crate::editorial::EYEBROW;
-use crate::ext::use_extensions;
+use crate::ext::{Nav, use_extensions};
 use crate::ipc;
 use crate::routes;
 use crate::state::{AppState, use_app};
@@ -187,15 +187,13 @@ pub(crate) fn NavBar() -> impl IntoView {
     let extensions = use_extensions();
     let items = Signal::derive(move || {
         let mut items = vec![TopNavItem::new("My Products", routes::LIBRARY)];
-        app.session.with(|session| {
-            items.extend(
-                extensions
-                    .pages
-                    .iter()
-                    .filter(|p| p.gate.allows(session))
-                    .map(|p| TopNavItem::new(p.label, p.path())),
-            );
-        });
+        items.extend(
+            extensions
+                .pages
+                .iter()
+                .filter(|p| p.nav == Nav::Tab && app.allows(p.gate))
+                .map(|p| TopNavItem::new(p.label, p.path())),
+        );
         items.push(TopNavItem::new("Settings", routes::SETTINGS));
         items
     });
@@ -207,9 +205,79 @@ pub(crate) fn NavBar() -> impl IntoView {
             active=active
             on_select=Callback::new(move |href: String| navigate(&href, Default::default()))
             brand=ViewFn::from(|| ())
-            actions=ViewFn::from(|| view! { <AccountControls /> })
+            actions=ViewFn::from(|| view! { <NavMenus /> <AccountControls /> })
             breakpoint=0.0
         />
+    }
+}
+
+/// The pages filed under a dropdown ([`Nav::Menu`]), one dropdown per
+/// label, each listing the pages this account may open.
+#[component]
+fn NavMenus() -> impl IntoView {
+    let app = use_app();
+    let location = use_location();
+    let navigate = use_navigate();
+    let extensions = use_extensions();
+    move || {
+        // Built again on every navigation: a popover has no way to be
+        // closed from inside, and a new one starts closed.
+        let path = location.pathname.get();
+        let mut menus: Vec<(&'static str, Vec<(&'static str, String)>)> = Vec::new();
+        for page in &extensions.pages {
+            let Nav::Menu(label) = page.nav else { continue };
+            if !app.allows(page.gate) {
+                continue;
+            }
+            let row = (page.label, page.path());
+            match menus.iter_mut().find(|(l, _)| *l == label) {
+                Some((_, rows)) => rows.push(row),
+                None => menus.push((label, vec![row])),
+            }
+        }
+        menus
+            .into_iter()
+            .map(|(label, rows)| {
+                let here = rows.iter().any(|(_, href)| *href == path);
+                let rows = StoredValue::new(rows);
+                let navigate = navigate.clone();
+                view! {
+                    <Popover
+                        align_end=true
+                        width="w-56"
+                        trigger=ViewFn::from(move || {
+                            view! {
+                                <button
+                                    type="button"
+                                    class=cn!(
+                                        "mr-3 flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm transition-colors duration-150 hover:bg-white/10 hover:text-white",
+                                        if here { "text-white" } else { "text-white/60" },
+                                    )
+                                >
+                                    {label}
+                                    <Icon icon=icons::CHEVRON_DOWN class="h-3.5 w-3.5" />
+                                </button>
+                            }
+                        })
+                    >
+                        {
+                            let navigate = navigate.clone();
+                            rows.get_value()
+                                .into_iter()
+                                .map(|(name, href)| {
+                                    let go = navigate.clone();
+                                    view! {
+                                        <MenuItem on_click=Callback::new(move |()| {
+                                            go(&href, Default::default())
+                                        })>{name}</MenuItem>
+                                    }
+                                })
+                                .collect_view()
+                        }
+                    </Popover>
+                }
+            })
+            .collect_view()
     }
 }
 

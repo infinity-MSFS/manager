@@ -15,7 +15,7 @@ pub(crate) fn Extension() -> impl IntoView {
         let slug = params.with(|p| p.get("slug").unwrap_or_default());
         let page = extensions.pages.iter().find(|p| p.slug == slug).cloned();
         match page {
-            Some(page) if app.session.with(|s| page.gate.allows(s)) => (page.view)(),
+            Some(page) if app.allows(page.gate) => (page.view)(),
             _ => view! { <NotFound /> }.into_any(),
         }
     }

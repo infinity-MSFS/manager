@@ -176,6 +176,39 @@ fn ProductRow(index: usize, product: Product, channel: Channel) -> impl IntoView
         }
     });
 
+    // An edition's own buttons (`Extensions::product_actions`), once the
+    // product is installed, as Configure is.
+    let actions = {
+        let extensions = crate::ext::use_extensions();
+        let product = StoredValue::new(product.clone());
+        let go = navigate.clone();
+        move || {
+            if installed.get().is_none() {
+                return Vec::new();
+            }
+            extensions
+                .product_actions
+                .iter()
+                .filter(|a| product.with_value(|p| (a.applies)(p)) && app.allows(a.gate))
+                .map(|a| {
+                    let go = go.clone();
+                    let href = crate::ext::path(a.slug);
+                    let (label, icon) = (a.label, a.icon);
+                    view! {
+                        <Button
+                            variant=Variant::Glass
+                            size=Size::Sm
+                            icon=icon
+                            on_click=Callback::new(move |()| go(&href, Default::default()))
+                        >
+                            {label}
+                        </Button>
+                    }
+                })
+                .collect::<Vec<_>>()
+        }
+    };
+
     view! {
         <article class="group relative grid gap-8 border-t border-white/10 pt-6 md:grid-cols-[300px_1fr]">
             <HoverRule />
@@ -228,7 +261,7 @@ fn ProductRow(index: usize, product: Product, channel: Channel) -> impl IntoView
                     channel=channel
                     coming_soon=product.coming_soon
                 />
-                <div class="mt-4 flex gap-2">{configure}{liveries}</div>
+                <div class="mt-4 flex flex-wrap gap-2">{configure}{liveries}{actions}</div>
                 {move || {
                     changelog
                         .get()

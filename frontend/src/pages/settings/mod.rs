@@ -31,7 +31,7 @@ pub(crate) fn Settings() -> impl IntoView {
         .enumerate()
         .map(|(i, section)| {
             move || {
-                app.session.with(|s| section.gate.allows(s)).then(|| {
+                app.allows(section.gate).then(|| {
                     view! {
                         <SectionLabel num=num(9 + i) label=section.label />
                         {(section.view)()}

@@ -7,14 +7,18 @@
 
 use std::sync::Arc;
 
-use infinity_ipc::catalog::Product;
+use infinity_ipc::catalog::{Product, ProductId};
 use infinity_ipc::dto::SessionState;
-use leptos::prelude::*;
+use infinity_ui::prelude::*;
 
 #[derive(Debug, Clone, Default)]
 pub struct Extensions {
-    /// Pages of their own, linked from the nav bar at `/x/<slug>`.
+    /// Pages of their own at `/x/<slug>`, linked from the nav bar as
+    /// each one's [`Nav`] says.
     pub pages: Vec<Page>,
+    /// Buttons on a product's row in the library, beside Configure and
+    /// Liveries, each opening one of [`Self::pages`].
+    pub product_actions: Vec<ProductAction>,
     /// Sections on the Settings page, after the built-in integrations.
     pub settings: Vec<SettingsSection>,
     /// Panels at the top of every configurator, above the product's own
@@ -30,7 +34,34 @@ pub struct Page {
     pub slug: &'static str,
     pub label: &'static str,
     pub gate: Gate,
+    pub nav: Nav,
     pub view: fn() -> AnyView,
+}
+
+/// Where the nav bar links a page from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Nav {
+    /// A tab of its own.
+    #[default]
+    Tab,
+    /// A row of the dropdown with this label: pages that share a label
+    /// share a dropdown (an edition's developer tools).
+    Menu(&'static str),
+    /// Not linked from the nav bar: reached from somewhere else, such as a
+    /// [`ProductAction`].
+    Hidden,
+}
+
+/// A button on a product's library row, shown once the product is
+/// installed, that opens the extension page `slug`.
+#[derive(Debug, Clone)]
+pub struct ProductAction {
+    pub label: &'static str,
+    pub icon: IconData,
+    pub gate: Gate,
+    /// Whether the button belongs on this product's row.
+    pub applies: fn(&Product) -> bool,
+    pub slug: &'static str,
 }
 
 impl Page {
@@ -58,14 +89,23 @@ pub enum Gate {
     Everyone,
     SignedIn,
     Permission(&'static str),
+    /// Signed in to an account that owns ANY of these products. Display
+    /// only, as the library's own listing is: it hides a page, it guards
+    /// nothing a backend serves.
+    Owns(&'static [&'static str]),
 }
 
 impl Gate {
-    pub fn allows(self, session: &SessionState) -> bool {
+    /// `owned` is the account's products (`AppState::entitlements`), empty
+    /// when signed out or not yet fetched. `AppState::allows` reads both.
+    pub fn allows(self, session: &SessionState, owned: &[ProductId]) -> bool {
         match (self, session) {
             (Self::Everyone, _) => true,
             (Self::SignedIn, SessionState::SignedIn { .. }) => true,
             (Self::Permission(p), SessionState::SignedIn { profile }) => profile.has_permission(p),
+            (Self::Owns(ids), SessionState::SignedIn { .. }) => {
+                ids.iter().any(|id| owned.iter().any(|o| o == id))
+            }
             _ => false,
         }
     }

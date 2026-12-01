@@ -134,7 +134,11 @@ impl Presets {
 
 /// `items` with `idx` made the choice of its category, given the category
 /// each option belongs to. A draft's radio press.
-pub(super) fn select_in(items: &[u32], idx: u32, category_of: impl Fn(u32) -> Option<i64>) -> Vec<u32> {
+pub(super) fn select_in(
+    items: &[u32],
+    idx: u32,
+    category_of: impl Fn(u32) -> Option<i64>,
+) -> Vec<u32> {
     let cat = category_of(idx);
     let mut out: Vec<u32> = items
         .iter()

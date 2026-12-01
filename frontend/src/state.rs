@@ -64,6 +64,17 @@ impl AppState {
         })
     }
 
+    /// Whether this account passes an extension's gate. Read inside a
+    /// view's closure it follows the session and the account's purchases.
+    pub fn allows(self, gate: crate::Gate) -> bool {
+        self.session.with(|s| {
+            self.entitlements.with(|e| {
+                let owned = e.as_ref().map_or(&[][..], |e| e.products.as_slice());
+                gate.allows(s, owned)
+            })
+        })
+    }
+
     /// Whether the library lists a product, as v3: free products always,
     /// payware once owned, coming-soon teasers only for testers.
     pub fn shows(self, product: &Product) -> bool {

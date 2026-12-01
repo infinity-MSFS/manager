@@ -162,9 +162,7 @@ pub(super) fn page(ctx: PageCtx) -> AnyView {
     // what that variant would start with whenever the variant changes.
     Effect::new(move |_| {
         let known = offline_variants.get();
-        if offline_variant
-            .with_untracked(|v| v.as_ref().is_none_or(|v| !known.contains(v)))
-        {
+        if offline_variant.with_untracked(|v| v.as_ref().is_none_or(|v| !known.contains(v))) {
             offline_variant.set(known.first().cloned());
         }
     });
@@ -416,7 +414,11 @@ fn PresetPanel(
     let list = Signal::derive(move || {
         let v = variant.get_value();
         let mut all = presets.profile.with(|p| p.presets.clone());
-        all.sort_by(|a, b| (a.variant != v).cmp(&(b.variant != v)).then(a.name.cmp(&b.name)));
+        all.sort_by(|a, b| {
+            (a.variant != v)
+                .cmp(&(b.variant != v))
+                .then(a.name.cmp(&b.name))
+        });
         all
     });
     let save = move |()| {

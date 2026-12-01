@@ -20,11 +20,12 @@ pub use terrain::{TerrainSettings, configurator_panel as terrain_panel};
 /// Adds the sim-tools views: the terrain database as a Settings section
 /// and a configurator panel, and the Perf page (with FLIR) behind `perf`.
 /// The desktop app must register the `infinity-sim-tools` plugin.
-pub fn register(extensions: &mut crate::Extensions, perf: crate::Gate) {
+pub fn register(extensions: &mut crate::Extensions, perf: crate::Gate, nav: crate::Nav) {
     extensions.pages.push(crate::ExtensionPage {
         slug: "perf",
         label: "Perf",
         gate: perf,
+        nav,
         view: || view! { <Perf /> }.into_any(),
     });
     extensions.settings.push(crate::SettingsSection {

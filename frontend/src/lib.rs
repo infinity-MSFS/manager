@@ -16,7 +16,9 @@ pub mod state;
 mod theme;
 mod window;
 
-pub use ext::{ConfiguratorPanel, Extensions, Gate, Page as ExtensionPage, SettingsSection};
+pub use ext::{
+    ConfiguratorPanel, Extensions, Gate, Nav, Page as ExtensionPage, ProductAction, SettingsSection,
+};
 pub use infinity_ipc;
 pub use infinity_ui;
 pub use leptos;
