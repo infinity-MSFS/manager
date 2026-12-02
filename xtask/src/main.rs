@@ -11,6 +11,7 @@ fn main() -> ExitCode {
     let result = match args.as_slice() {
         ["dev", rest @ ..] => dev(rest),
         ["dist", rest @ ..] => dist(rest),
+        ["efb"] => stage_efb(true),
         ["check"] => check(),
         ["frontend", command, rest @ ..] => frontend(command, rest),
         _ => {
@@ -29,7 +30,7 @@ fn main() -> ExitCode {
 
 fn print_usage() {
     eprintln!(
-        "usage: cargo xtask <dev | dist [--app DIR] [tauri args] | check | frontend <prep|serve|build> [--dir PATH]>"
+        "usage: cargo xtask <dev | dist [--app DIR] [tauri args] | efb | check | frontend <prep|serve|build> [--dir PATH]>"
     );
 }
 
@@ -66,6 +67,7 @@ fn dev(extra: &[&str]) -> Result {
         .args(["tauri", "dev"])
         .args(extra);
     embed_launch_svc(&mut cmd, false)?;
+    stage_efb(false)?;
     run(&mut cmd)
 }
 
@@ -91,6 +93,7 @@ fn dist(extra: &[&str]) -> Result {
     cmd.current_dir(&app).args(["tauri", "build"]).args(extra);
     embed_launch_svc(&mut cmd, true)?;
     stage_viewports()?;
+    stage_efb(true)?;
     run(&mut cmd)
 }
 
@@ -122,6 +125,81 @@ fn stage_viewports() -> Result {
                 from.display()
             );
         }
+    }
+    Ok(())
+}
+
+/// The tablet EFBs, each built in its aircraft's repository: the folder the
+/// manager serves it from (`FAMILIES` in `crates/app/src/efb.rs`), the
+/// variable that names the checkout, and the sibling used without it.
+const EFBS: [(&str, &str, &str); 2] = [
+    ("dc10", "INFINITY_EFB_DC10_DIR", "10-systems"),
+    ("t38", "INFINITY_EFB_T38_DIR", "T-38C-WASM"),
+];
+
+/// Copies each EFB's `dist-mirror` into `resources/efb-static/<id>`. `build`
+/// runs its `pnpm build:mirror` first: a `dist-mirror` left over from an old
+/// build looks no different from a fresh one. A missing checkout only warns,
+/// and that aircraft's tablets get no EFB from the bundle.
+fn stage_efb(build: bool) -> Result {
+    for (id, var, sibling) in EFBS {
+        let repo = std::env::var_os(var)
+            .map(PathBuf::from)
+            .unwrap_or_else(|| root().join("..").join(sibling));
+        let staged = desktop_dir().join("resources").join("efb-static").join(id);
+        if build && repo.join("package.json").is_file() {
+            run(pnpm().current_dir(&repo).args(["run", "build:mirror"]))?;
+        }
+        let dist = repo.join("dist-mirror");
+        if dist.join("index.html").is_file() {
+            copy_dir(&dist, &staged)?;
+            prune(&staged, &dist)?;
+        } else {
+            eprintln!(
+                "xtask: {} not found; the {id} EFB will be {} (clone {sibling} beside this repository, or set {var})",
+                dist.display(),
+                if staged.join("index.html").is_file() {
+                    "the one staged earlier"
+                } else {
+                    "missing from this build"
+                }
+            );
+        }
+    }
+    Ok(())
+}
+
+/// Through `cmd` on Windows, where pnpm is an `.exe` or a `.cmd` depending on
+/// how it was installed.
+fn pnpm() -> Command {
+    if cfg!(windows) {
+        let mut cmd = Command::new("cmd");
+        cmd.args(["/C", "pnpm"]);
+        cmd
+    } else {
+        Command::new("pnpm")
+    }
+}
+
+/// Deletes what `from` no longer has from its copy `to`: a build's old hashed
+/// assets would otherwise pile up in the bundle.
+fn prune(to: &Path, from: &Path) -> Result {
+    let entries = std::fs::read_dir(to).map_err(|e| format!("read {}: {e}", to.display()))?;
+    for entry in entries {
+        let entry = entry.map_err(|e| format!("read {}: {e}", to.display()))?;
+        let (path, source) = (entry.path(), from.join(entry.file_name()));
+        let gone = if path.is_dir() {
+            if source.is_dir() {
+                prune(&path, &source)?;
+                continue;
+            }
+            std::fs::remove_dir_all(&path)
+        } else if source.is_file() {
+            continue;
+        } else {
+            std::fs::remove_file(&path)
+        };
+        gone.map_err(|e| format!("remove {}: {e}", path.display()))?;
     }
     Ok(())
 }

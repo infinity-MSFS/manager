@@ -152,7 +152,7 @@ pub(crate) fn Settings() -> impl IntoView {
                         <Group title="Launch supervisor">
                             <supervisor::Supervisor />
                         </Group>
-                        <Group title="Simulator paths" hint="Only needed when the manager cannot find your simulator on its own.">
+                        <Group title="Simulator paths" hint="Do not change unless you know what you are doing.">
                             <folders::SimOverrides />
                         </Group>
                     </Panel>
@@ -201,7 +201,6 @@ pub(crate) fn Settings() -> impl IntoView {
                                         <Field label="Platform" value=info.as_ref().map(|i| format!("{} / {}", i.os, i.arch)).unwrap_or_default() />
                                         <Field label="Accounts" value=yes_no(caps.accounts) />
                                         <Field label="Store" value=yes_no(caps.store) />
-                                        <Field label="In-sim DRM" value=yes_no(caps.drm) />
                                         <Field label="Channels" value=channels />
                                     </dl>
                                 }
@@ -289,6 +288,9 @@ fn save_prefs(
         error.set(ipc::invoke::<cmd::PrefsSave>(&prefs).await.err());
     });
 }
+
+/// One id in a wrapping row of them (owned products, found aircraft).
+const TAG: &str = "border border-white/10 px-2 py-0.5 font-mono text-xs text-white/75";
 
 #[component]
 fn Field(label: &'static str, value: String) -> impl IntoView {

@@ -34,8 +34,8 @@ async fn perform(verb: Verb) -> IpcResult<()> {
 pub(crate) fn explain(status: &SupervisorStatus) -> &'static str {
     match status.mechanism {
         SupervisorMechanism::WindowsService => {
-            "A small Windows service starts the manager in the background when you load an aircraft \
-             that needs it. It holds no credentials. Installing asks for administrator permission."
+            "A lightweight service starts the manager in the background when you load an aircraft \
+             that needs it. Installing asks for administrator permission."
         }
         SupervisorMechanism::SystemdUser => {
             "Two systemd user units start the manager in the background when you load an aircraft \

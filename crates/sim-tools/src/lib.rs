@@ -131,7 +131,7 @@ fn start(app: &AppHandle) {
     serve_perf(&state.perf, &bridges);
     let handle = app.clone();
     tauri::async_runtime::spawn(async move { terrain::load_existing(&handle).await });
-    terrain::watch_for_t38n(app);
+    terrain::watch_for_aircraft(app);
 }
 
 /// Binds the perf bridge and keeps every sample.

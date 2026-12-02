@@ -6,6 +6,12 @@ use serde::{Deserialize, Serialize};
 /// Deliberately not a catalog product id, so it never shows as installed.
 pub const TERRAIN_JOB_ID: &str = "terrain-data-t38n";
 
+/// Catalog ids of the aircraft whose terrain radar renders from the
+/// database: the T-38N and the 10 family (the DC-10 and MD-10 ship in the
+/// one `aerodynamics-dc10` package). Installing one without it asks for the
+/// download, and its configurator offers it.
+pub const TERRAIN_PRODUCT_IDS: [&str; 2] = ["aerodynamics-t38n", "aerodynamics-dc10"];
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TerrainStatus {

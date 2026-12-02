@@ -7,8 +7,10 @@
 //!   (the in-sim panel) may be let through without one.
 //! - **One WebSocket.** `/ws` carries the `sim`, `ui` and `cmd` channels plus
 //!   snapshots; the wire contract is `rescript-efb-mirror/DESIGN.md`.
-//! - **Static SPA.** The mirror EFB build is served from
-//!   [`EfbConfig::static_dir`], so a tablet connects by IP and port alone.
+//! - **Static SPAs.** The mirror EFB builds are served from
+//!   [`EfbConfig::apps`], so a tablet connects by IP and port alone. Which
+//!   one it gets follows the aircraft in the sim
+//!   ([`EfbServer::set_aircraft`]).
 //!
 //! The server owns the protocol; anything that needs an account, a network
 //! service or native code (documents, flight plans, charts, the web view)
@@ -28,6 +30,7 @@ mod protocol;
 mod providers;
 mod server;
 pub mod sources;
+mod spa;
 mod state;
 
 pub use dto::{EfbConnectedClient, EfbStatus};
@@ -42,4 +45,5 @@ pub use providers::{
     MAX_VIEWPORT, MIN_VIEWPORT, ProviderError, Providers, TILE_LAYERS, TileSource, WxProvider,
 };
 pub use server::{DEFAULT_PORT, EfbConfig, EfbServer, default_bind};
+pub use spa::EfbApp;
 pub use state::EfbState;

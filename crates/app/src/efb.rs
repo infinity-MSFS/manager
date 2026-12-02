@@ -6,12 +6,14 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use async_trait::async_trait;
+use infinity_bridge::BridgeManager;
 use infinity_efb_server::charts::{
     ChartEntry, ChartImage, ChartProvider, ChartSource, SourceState, codes,
 };
 use infinity_efb_server::sources::{AviationWeather, FileCtlStore, PublicTiles, navigraph_entries};
 use infinity_efb_server::{
-    DEFAULT_PORT, EfbConfig, EfbServer, FplProvider, PairingSecret, ProviderError, Providers,
+    DEFAULT_PORT, EfbApp, EfbConfig, EfbServer, FplProvider, PairingSecret, ProviderError,
+    Providers,
 };
 use infinity_ipc::dto::Preferences;
 use infinity_ipc::events::{EfbChanged, PreferencesChanged};
@@ -27,6 +29,29 @@ use crate::commands::navigraph::NavigraphState;
 use crate::events::emit;
 
 const PAIRING_KEY: &str = "efb-pairing-secret";
+
+/// An aircraft family with a mirror EFB of its own.
+struct Family {
+    /// Its folder under `resources/efb-static`, which `cargo xtask efb` fills.
+    id: &'static str,
+    name: &'static str,
+    /// The bridge only its gauges dial, so a connection there says it is the
+    /// aircraft in the sim. Not `t38_terrain`: the 10s dial that one too.
+    namespace: &'static str,
+}
+
+const FAMILIES: [Family; 2] = [
+    Family {
+        id: "dc10",
+        name: "DC-10 / MD-10 / KC-10",
+        namespace: "dc10",
+    },
+    Family {
+        id: "t38",
+        name: "T-38 / F-5",
+        namespace: "femboysonyourpcuwu",
+    },
+];
 
 #[derive(Debug)]
 pub(crate) struct Efb {
@@ -75,7 +100,7 @@ async fn try_apply(app: &tauri::AppHandle, prefs: &Preferences) -> IpcResult<()>
     }
     let mut config = EfbConfig::new(pairing_secret(app)?);
     config.bind = wanted;
-    config.static_dir = static_dir(app);
+    config.apps = apps(app);
     config.providers = providers(app)?;
     let addr = efb.server.start(config).await?;
     tracing::info!(%addr, "EFB server listening");
@@ -120,11 +145,60 @@ pub(crate) fn user_docs_dir(app_data: &Path) -> PathBuf {
     app_data.join("efb-docs").join("user")
 }
 
-fn static_dir(app: &tauri::AppHandle) -> Option<PathBuf> {
-    app.path()
+/// The mirror EFBs this build was bundled with.
+fn apps(app: &tauri::AppHandle) -> Vec<EfbApp> {
+    let Ok(root) = app
+        .path()
         .resolve("resources/efb-static", tauri::path::BaseDirectory::Resource)
-        .ok()
-        .filter(|p| p.join("index.html").is_file())
+    else {
+        return Vec::new();
+    };
+    FAMILIES
+        .iter()
+        .map(|f| EfbApp {
+            id: f.id.into(),
+            name: f.name.into(),
+            dir: root.join(f.id),
+        })
+        .filter(|a| {
+            let bundled = a.dir.join("index.html").is_file();
+            if !bundled {
+                tracing::warn!(app = a.id, "no mirror EFB in this build");
+            }
+            bundled
+        })
+        .collect()
+}
+
+/// Keeps the EFB server on the aircraft in the sim: the family whose bridge
+/// connected last. A disconnect changes nothing, so a tablet keeps its EFB
+/// through a reload or after the sim closes.
+pub(crate) fn follow_aircraft(app: &tauri::AppHandle) {
+    use tokio::sync::broadcast::error::RecvError;
+
+    let bridges = app.state::<BridgeManager>().inner().clone();
+    let mut changes = bridges.subscribe_status();
+    let app = app.clone();
+    let seen = move |namespace: &str| {
+        if let Some(f) = FAMILIES.iter().find(|f| f.namespace == namespace) {
+            tracing::info!(app = f.id, "EFB: aircraft in the sim");
+            app.state::<Efb>().server.set_aircraft(f.id);
+        }
+    };
+    tauri::async_runtime::spawn(async move {
+        loop {
+            match changes.recv().await {
+                Ok(change) if change.connected => seen(&change.namespace),
+                Ok(_) => {}
+                Err(RecvError::Lagged(_)) => {
+                    for b in bridges.statuses().await.iter().filter(|b| b.connected) {
+                        seen(&b.namespace);
+                    }
+                }
+                Err(RecvError::Closed) => return,
+            }
+        }
+    });
 }
 
 fn providers(app: &tauri::AppHandle) -> IpcResult<Providers> {

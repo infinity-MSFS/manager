@@ -163,6 +163,7 @@ impl Builder {
                 app.manage(efb_presence::start(app.handle()));
                 app.manage(efb::Efb::new());
                 efb::forward_changes(app.handle());
+                efb::follow_aircraft(app.handle());
                 let handle = app.handle().clone();
                 tauri::async_runtime::spawn(async move {
                     let prefs = handle.state::<PreferencesStore>().load().await;

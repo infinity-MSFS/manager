@@ -2,7 +2,7 @@ use infinity_ipc::commands as cmd;
 use infinity_ipc::dto::{PickFolder, Preferences, PrefixProbe, SimInstall, Storefront};
 use infinity_ui::prelude::*;
 
-use super::{ErrorNote, Field, save_prefs};
+use super::{ErrorNote, TAG, save_prefs};
 use crate::editorial::EYEBROW;
 use crate::ipc;
 use crate::state::{AppState, use_app};
@@ -18,39 +18,57 @@ pub(super) fn InstallFolders() -> impl IntoView {
         ipc::invoke::<cmd::SimPaths>(&())
     });
 
+    // The detected simulators, the one products install into marked. The
+    // folder is spelled out on its own only when it is none of theirs (a
+    // chosen folder) or is missing.
     let current = move || {
         let Some(Ok(paths)) = paths.get() else {
             return view! { <Skeleton class="h-5 w-96" /> }.into_any();
         };
-        let Some(dir) = paths.install_dir else {
-            return view! {
-                <p class="font-light text-white/65">
-                    "No simulator found. Choose your Community folder below."
-                </p>
-            }
-            .into_any();
+        let target = paths.install_dir.as_ref().map(|d| same_folder_key(&d.path));
+        let is_target = |i: &SimInstall| {
+            target.is_some() && i.community.as_deref().map(same_folder_key) == target
         };
+        let listed = paths.installs.iter().any(is_target);
+        let summary = match paths.install_dir {
+            None => Some(
+                view! {
+                    <p class="font-light text-white/65">
+                        "No simulator found. Choose your Community folder below."
+                    </p>
+                }
+                .into_any(),
+            ),
+            Some(dir) if !listed || !dir.exists => Some(
+                view! {
+                    <div class="flex flex-col gap-1">
+                        <span class=cn!(EYEBROW, "text-white/40")>"Products install into"</span>
+                        <span data-selectable class=PATH>{dir.path}</span>
+                        {(!dir.exists)
+                            .then(|| view! {
+                                <span class="text-sm text-red-300/80">"This folder does not exist. Is the drive connected?"</span>
+                            })}
+                    </div>
+                }
+                .into_any(),
+            ),
+            Some(_) => None,
+        };
+        let rows = paths
+            .installs
+            .into_iter()
+            .map(|i| {
+                let active = is_target(&i);
+                view! { <InstallRow install=i active=active /> }
+            })
+            .collect_view();
         view! {
-            <div class="flex flex-col gap-1">
-                <span class=cn!(EYEBROW, "text-white/40")>
-                    {if dir.chosen { "Products install into" } else { "Detected, products install into" }}
-                </span>
-                <span data-selectable class="font-light text-white/85">{dir.path}</span>
-                {(!dir.exists)
-                    .then(|| view! {
-                        <span class="text-sm text-red-300/80">"This folder does not exist. Is the drive connected?"</span>
-                    })}
+            <div class="flex flex-col gap-4">
+                {summary}
+                <dl class="border-b border-white/10">{rows}</dl>
             </div>
         }
         .into_any()
-    };
-    let detected = move || {
-        paths.get().and_then(Result::ok).map(|p| {
-            p.installs
-                .into_iter()
-                .map(|i| view! { <InstallRow install=i /> })
-                .collect_view()
-        })
     };
 
     view! {
@@ -71,9 +89,20 @@ pub(super) fn InstallFolders() -> impl IntoView {
                 on_save=Callback::new(move |dir| save_prefs(app, error, |p| p.livery_install_dir = dir))
             />
             {move || error.get().map(|e| view! { <ErrorNote error=e /> })}
-            <dl>{detected}</dl>
         </div>
     }
+}
+
+/// A folder path, as every path on this page is set.
+const PATH: &str = "break-all font-mono text-xs text-white/75";
+
+/// Two spellings of one Windows folder compare equal: separators, case and
+/// a trailing separator aside.
+fn same_folder_key(path: &str) -> String {
+    path.trim()
+        .replace('/', "\\")
+        .trim_end_matches('\\')
+        .to_lowercase()
 }
 
 /// Overrides for installs discovery cannot find.
@@ -114,9 +143,24 @@ pub(super) fn SimOverrides() -> impl IntoView {
                             let text = match (&probe.resolved, probe.packages.len()) {
                                 (None, _) => "That folder does not exist.".to_owned(),
                                 (Some(r), 0) => format!("{r} holds no aircraft yet."),
-                                (Some(r), n) => format!("{r}: {n} aircraft ({})", probe.packages.join(", ")),
+                                (Some(r), n) => format!("{r} holds {n} aircraft:"),
                             };
-                            view! { <p class="text-sm font-light text-white/55">{text}</p> }
+                            let found = probe.resolved.is_some() && !probe.packages.is_empty();
+                            view! {
+                                <p data-selectable class="break-all text-sm font-light text-white/55">{text}</p>
+                                {found
+                                    .then(|| {
+                                        view! {
+                                            <div class="flex flex-wrap gap-1.5">
+                                                {probe
+                                                    .packages
+                                                    .into_iter()
+                                                    .map(|p| view! { <span data-selectable class=TAG>{p}</span> })
+                                                    .collect_view()}
+                                            </div>
+                                        }
+                                    })}
+                            }
                         })
                 }}
             </div>
@@ -185,19 +229,25 @@ fn WinePrefix(error: RwSignal<Option<infinity_ipc::IpcError>>) -> impl IntoView 
 }
 
 #[component]
-fn InstallRow(install: SimInstall) -> impl IntoView {
+fn InstallRow(install: SimInstall, active: bool) -> impl IntoView {
     let store = match install.storefront {
         Storefront::MicrosoftStore => "Microsoft Store",
         Storefront::Steam => "Steam",
     };
+    // The path gets a line to itself: beside the label it wraps under it.
     view! {
-        <Field
-            label=install.sim.label()
-            value=format!(
-                "{store} · {}",
-                install.community.unwrap_or_else(|| "no Community folder yet".to_owned()),
-            )
-        />
+        <div class="flex items-center justify-between gap-8 border-t border-white/10 py-3">
+            <div class="flex min-w-0 flex-col gap-1">
+                <dt class=cn!(EYEBROW, "text-white/40")>{format!("{} · {store}", install.sim.label())}</dt>
+                {match install.community {
+                    Some(path) => view! { <dd data-selectable class=PATH>{path}</dd> }.into_any(),
+                    None => view! {
+                        <dd class="font-mono text-xs text-white/35">"No Community folder yet"</dd>
+                    }
+                    .into_any(),
+                }}
+            </div>
+        </div>
     }
 }
 

@@ -1,8 +1,7 @@
 use std::collections::HashMap;
 use std::net::{Ipv4Addr, SocketAddr};
-use std::path::PathBuf;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, PoisonError};
 use std::time::{Duration, Instant};
 
 use axum::Router;
@@ -17,7 +16,6 @@ use tokio::sync::{Mutex, RwLock, broadcast, oneshot, watch};
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
-use tower_http::services::{ServeDir, ServeFile};
 use tracing::{debug, info, warn};
 
 use crate::charts::hub::ChartsHub;
@@ -29,8 +27,9 @@ use crate::pairing::{
 };
 use crate::protocol::{ClientId, Incoming, Outgoing, close_code};
 use crate::providers::Providers;
+use crate::spa::EfbApp;
 use crate::state::EfbState;
-use crate::{cmd, http};
+use crate::{cmd, http, spa};
 
 /// v1 used 6970 and early v3 9012, which collides with ASUS Armoury Crate's
 /// loopback server: it binds `127.0.0.1:9012`, out-races a `0.0.0.0` bind for
@@ -48,8 +47,9 @@ pub fn default_bind() -> SocketAddr {
 pub struct EfbConfig {
     pub bind: SocketAddr,
     pub pairing_secret: PairingSecret,
-    /// The mirror SPA. Missing or `None` leaves the server WS-only.
-    pub static_dir: Option<PathBuf>,
+    /// The mirror SPAs, one per aircraft family. Empty leaves the server
+    /// WS-only.
+    pub apps: Vec<EfbApp>,
     /// Let loopback peers (the in-sim panel) in without a token.
     pub loopback_bypass: bool,
     pub providers: Providers,
@@ -66,7 +66,7 @@ impl EfbConfig {
         Self {
             bind: default_bind(),
             pairing_secret,
-            static_dir: None,
+            apps: Vec::new(),
             loopback_bypass: true,
             providers: Providers::default(),
             idle_timeout: Duration::from_secs(60),
@@ -93,11 +93,20 @@ pub(crate) struct Shared {
     pub(crate) codes: Mutex<PairingCodes>,
     next_client: AtomicU64,
     changes: watch::Sender<u64>,
+    /// The [`EfbApp::id`] of the aircraft last seen in the sim.
+    aircraft: std::sync::Mutex<Option<String>>,
 }
 
 impl Shared {
     fn changed(&self) {
         self.changes.send_modify(|n| *n = n.wrapping_add(1));
+    }
+
+    pub(crate) fn aircraft(&self) -> Option<String> {
+        self.aircraft
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
     }
 }
 
@@ -119,6 +128,7 @@ pub(crate) struct Ctx {
     pub(crate) providers: Providers,
     /// Every chart request goes through here, lease first.
     pub(crate) charts: Arc<ChartsHub>,
+    pub(crate) apps: Arc<[EfbApp]>,
     loopback_bypass: bool,
     idle_timeout: Duration,
     token: CancellationToken,
@@ -184,6 +194,7 @@ impl EfbServer {
                 codes: Mutex::new(PairingCodes::default()),
                 next_client: AtomicU64::new(1),
                 changes: watch::Sender::new(0),
+                aircraft: std::sync::Mutex::new(None),
             }),
             running: Mutex::new(None),
         }
@@ -192,6 +203,17 @@ impl EfbServer {
     /// Valid before `start`, so providers that push can be built over it.
     pub fn state(&self) -> EfbState {
         self.shared.state.clone()
+    }
+
+    /// Which aircraft is in the sim, by [`EfbApp::id`]. Tablets are served its
+    /// EFB, and open ones reload into it. Kept until another is named, so a
+    /// tablet keeps its EFB when the sim closes. Valid before `start`.
+    pub fn set_aircraft(&self, app_id: &str) {
+        *self
+            .shared
+            .aircraft
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = Some(app_id.to_owned());
     }
 
     /// Ticks on start, stop, connect and disconnect; the UI refetches
@@ -333,12 +355,13 @@ impl EfbServer {
             shared: self.shared.clone(),
             providers: config.providers.clone(),
             charts,
+            apps: config.apps.into(),
             loopback_bypass: config.loopback_bypass,
             idle_timeout: config.idle_timeout,
             token: token.clone(),
             tasks: tasks.clone(),
         };
-        let app = router(ctx, config.static_dir.as_deref());
+        let app = router(ctx);
 
         let serve = {
             let stop = token.clone().cancelled_owned();
@@ -428,30 +451,22 @@ async fn watch_charts_access(charts: Arc<ChartsHub>, state: EfbState, stop: Canc
     }
 }
 
-fn router(ctx: Ctx, static_dir: Option<&std::path::Path>) -> Router {
-    let app = Router::new()
+fn router(ctx: Ctx) -> Router {
+    for app in &*ctx.apps {
+        info!(app = app.id, dir = %app.dir.display(), "efb-server: serving mirror SPA");
+    }
+    Router::new()
         .route("/health", get(http::health))
         .route("/ws", get(ws_upgrade))
         .route("/pair", get(http::pair_redeem))
+        .route("/efb/app", get(spa::current))
         .route("/efb/doc/{id}/page/{page}", get(http::doc_page))
         .route("/efb/nav/tile/{layer}/{z}/{x}/{y}", get(http::nav_tile))
         .route("/efb/nav/chart/{icao}/{file}", get(http::nav_chart))
         .route("/efb/charts/{source}/{icao}/{key}", get(http::chart_image))
         .route("/efb/browser/{session}/frame.jpg", get(http::browser_frame))
-        .with_state(ctx);
-    match static_dir {
-        Some(dir) if dir.is_dir() => {
-            info!(dir = %dir.display(), "efb-server: serving static SPA");
-            // Unknown paths get index.html: the SPA routes client-side.
-            let spa = ServeDir::new(dir).fallback(ServeFile::new(dir.join("index.html")));
-            app.fallback_service(spa)
-        }
-        Some(dir) => {
-            warn!(dir = %dir.display(), "efb-server: static_dir missing; WS-only");
-            app
-        }
-        None => app,
-    }
+        .fallback(spa::serve)
+        .with_state(ctx)
 }
 
 #[derive(Deserialize)]

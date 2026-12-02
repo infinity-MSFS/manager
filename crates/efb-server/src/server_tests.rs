@@ -526,22 +526,103 @@ async fn unwired_provider_cmds_are_relayed() {
     assert_eq!(next_json(&mut b).await["name"], "fpl.fetch");
 }
 
-#[tokio::test]
-async fn static_spa_falls_back_to_index() {
-    let dir = tempfile::tempdir().unwrap();
-    std::fs::write(dir.path().join("index.html"), "<h1>efb</h1>").unwrap();
-    let (_srv, bind) = start_with(EfbConfig {
-        static_dir: Some(dir.path().to_path_buf()),
+/// A mirror build: its own index and one hashed asset.
+fn spa(root: &std::path::Path, id: &str) -> EfbApp {
+    let dir = root.join(id);
+    std::fs::create_dir_all(dir.join("assets")).unwrap();
+    std::fs::write(
+        dir.join("index.html"),
+        format!("<head></head><h1>{id} efb</h1>"),
+    )
+    .unwrap();
+    std::fs::write(dir.join("assets").join(format!("{id}.js")), id).unwrap();
+    EfbApp {
+        id: id.into(),
+        name: format!("The {id}"),
+        dir,
+    }
+}
+
+async fn start_spas(root: &std::path::Path, ids: &[&str]) -> (EfbServer, SocketAddr) {
+    start_with(EfbConfig {
+        apps: ids.iter().map(|id| spa(root, id)).collect(),
         ..config(false, Providers::default())
     })
-    .await;
-    let body = reqwest::get(format!("http://{bind}/some/client/route"))
-        .await
-        .unwrap()
-        .text()
+    .await
+}
+
+async fn get_text(bind: SocketAddr, path: &str) -> String {
+    let r = reqwest::get(format!("http://{bind}{path}")).await.unwrap();
+    assert!(r.status().is_success(), "{path}: {}", r.status());
+    r.text().await.unwrap()
+}
+
+#[tokio::test]
+async fn static_spa_falls_back_to_index() {
+    let root = tempfile::tempdir().unwrap();
+    let (_srv, bind) = start_spas(root.path(), &["t38"]).await;
+    for path in ["/", "/index.html", "/assets", "/some/client/route"] {
+        assert!(get_text(bind, path).await.contains("t38 efb"), "{path}");
+    }
+}
+
+#[tokio::test]
+async fn no_spa_is_not_found() {
+    let (_srv, bind, _) = start_server().await;
+    let r = reqwest::get(format!("http://{bind}/")).await.unwrap();
+    assert_eq!(r.status(), 404);
+}
+
+#[tokio::test]
+async fn spa_follows_the_aircraft() {
+    let root = tempfile::tempdir().unwrap();
+    let (srv, bind) = start_spas(root.path(), &["dc10", "t38"]).await;
+
+    // Nothing in the sim: the tablet chooses, and the choice is honoured.
+    let chooser = get_text(bind, "/").await;
+    assert!(chooser.contains("The dc10") && chooser.contains("The t38"));
+    assert!(chooser.contains("served=null"));
+    assert!(get_text(bind, "/?efb=t38").await.contains("t38 efb"));
+    assert_eq!(get_text(bind, "/efb/app").await, r#"{"id":null}"#);
+
+    for id in ["dc10", "t38"] {
+        srv.set_aircraft(id);
+        // The aircraft beats an old choice still in the address bar.
+        for path in ["/", "/?efb=t38", "/?efb=dc10"] {
+            let r = reqwest::get(format!("http://{bind}{path}")).await.unwrap();
+            assert_eq!(r.headers()["cache-control"], "no-store");
+            let body = r.text().await.unwrap();
+            assert!(body.contains(&format!("{id} efb")), "{path}: {body}");
+            assert!(body.contains(&format!("served=\"{id}\"")), "{body}");
+        }
+        assert_eq!(
+            get_text(bind, "/efb/app").await,
+            format!(r#"{{"id":"{id}"}}"#)
+        );
+        // Either page's files stay reachable across the change.
+        assert_eq!(get_text(bind, "/assets/dc10.js").await, "dc10");
+        assert_eq!(get_text(bind, "/assets/t38.js").await, "t38");
+    }
+
+    // An aircraft this build has no EFB for must not send pages reloading.
+    srv.set_aircraft("other");
+    assert_eq!(get_text(bind, "/efb/app").await, r#"{"id":null}"#);
+}
+
+#[tokio::test]
+async fn aircraft_survives_a_restart() {
+    let root = tempfile::tempdir().unwrap();
+    let (srv, _) = start_spas(root.path(), &["dc10", "t38"]).await;
+    srv.set_aircraft("dc10");
+    srv.stop().await.unwrap();
+    let bind = srv
+        .start(EfbConfig {
+            apps: vec![spa(root.path(), "dc10"), spa(root.path(), "t38")],
+            ..config(false, Providers::default())
+        })
         .await
         .unwrap();
-    assert_eq!(body, "<h1>efb</h1>");
+    assert!(get_text(bind, "/").await.contains("dc10 efb"));
 }
 
 mod charts_lease {

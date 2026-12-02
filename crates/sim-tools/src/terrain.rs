@@ -29,7 +29,9 @@ use infinity_ipc::dto::{Job, JobPhase, Progress};
 use infinity_ipc::events::JobChanged;
 use infinity_ipc::{IpcError, IpcResult};
 use infinity_persistence::InstalledStore;
-use infinity_sim_tools_ipc::terrain::{TERRAIN_JOB_ID, TerrainDownloadArgs, TerrainStatus};
+use infinity_sim_tools_ipc::terrain::{
+    TERRAIN_JOB_ID, TERRAIN_PRODUCT_IDS, TerrainDownloadArgs, TerrainStatus,
+};
 use infinity_terrain::download::{self, Source, Step};
 use infinity_terrain::{HeightsRequest, RenderRequest, TerrainEngine};
 use serde_json::{Value, json};
@@ -39,9 +41,7 @@ use tracing::{info, warn};
 
 use crate::SimTools;
 
-/// Catalog id of the T-38N expansion, whose ND has the custom terrain radar.
-pub(crate) const T38N_PRODUCT_ID: &str = "aerodynamics-t38n";
-const JOB_NAME: &str = "T-38N Terrain Radar Data";
+const JOB_NAME: &str = "Terrain Radar Data";
 
 /// Worker route (public) and R2 key of the database.
 const TERRAIN_PATH: &str = "/v1/terrain/terrain/aerodynamics-t38n/world.itr";
@@ -64,7 +64,7 @@ const DEFAULT_SIZE: u32 = 512;
 /// Per-chunk ack budget. MSFS frames can stall under load.
 const CHUNK_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// "Not now" on the prompt, remembered until the T-38N is installed again.
+/// "Not now" on the prompt, remembered until one of the aircraft is installed again.
 const DISMISSED_MARKER: &str = "prompt-dismissed";
 
 pub(crate) fn default_url(worker_base: &str) -> String {
@@ -221,10 +221,10 @@ async fn database_present(app_data: &Path) -> bool {
         .is_ok_and(|m| m.len() > 0)
 }
 
-/// Asks to download the database when the T-38N is installed without it:
-/// on start (unless the user said "not now") and whenever a T-38N install
-/// completes.
-pub(crate) fn watch_for_t38n(app: &AppHandle) {
+/// Asks to download the database when an aircraft that renders from it
+/// ([`TERRAIN_PRODUCT_IDS`]) is installed without it: on start (unless the
+/// user said "not now") and whenever an install of one completes.
+pub(crate) fn watch_for_aircraft(app: &AppHandle) {
     let (Some(registry), Some(installer)) = (
         app.try_state::<Arc<InstalledStore>>(),
         app.try_state::<Installer>(),
@@ -237,7 +237,10 @@ pub(crate) fn watch_for_t38n(app: &AppHandle) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         let app_data = app.state::<SimTools>().app_data.clone();
-        let installed = matches!(registry.get(T38N_PRODUCT_ID).await, Ok(Some(_)));
+        let mut installed = false;
+        for id in TERRAIN_PRODUCT_IDS {
+            installed |= matches!(registry.get(id).await, Ok(Some(_)));
+        }
         let dismissed = tokio::fs::metadata(dismissed_marker(&app_data))
             .await
             .is_ok();
@@ -247,7 +250,8 @@ pub(crate) fn watch_for_t38n(app: &AppHandle) {
         loop {
             match jobs.recv().await {
                 Ok(job)
-                    if job.product_id == T38N_PRODUCT_ID && job.phase == JobPhase::Completed =>
+                    if TERRAIN_PRODUCT_IDS.contains(&job.product_id.as_str())
+                        && job.phase == JobPhase::Completed =>
                 {
                     if !database_present(&app_data).await {
                         prompt(&app);
@@ -270,11 +274,11 @@ fn prompt(app: &AppHandle) {
     {
         return;
     }
-    info!("terrain: T-38N installed without the terrain database; asking");
+    info!("terrain: an aircraft is installed without the terrain database; asking");
     let handle = app.clone();
     app.dialog()
         .message(
-            "The T-38N's custom ground-map radar needs the terrain database. \
+            "The custom terrain radar of the 10 family and the T-38N needs the terrain database. \
              Download it now? Progress shows under Settings, Terrain radar.",
         )
         .title("Terrain radar data")

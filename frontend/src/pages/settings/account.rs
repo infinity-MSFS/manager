@@ -2,7 +2,8 @@ use infinity_ipc::commands as cmd;
 use infinity_ipc::dto::{Channel, SessionState};
 use infinity_ui::prelude::*;
 
-use super::{ErrorNote, Field, choices, save_prefs};
+use super::{ErrorNote, Field, TAG, choices, save_prefs};
+use crate::editorial::EYEBROW;
 use crate::ipc;
 use crate::pages::library::title_case;
 use crate::routes;
@@ -26,11 +27,25 @@ pub(super) fn Account() -> impl IntoView {
             Err(e) => error.set(Some(e)),
         }
     });
+    // One tag per product: a comma-joined line wraps raggedly once an
+    // account owns more than two or three.
     let owned = move || {
+        let plain = |text: &'static str| {
+            view! { <span class="text-sm font-light text-white/85">{text}</span> }.into_any()
+        };
         app.entitlements.with(|e| match e {
-            Some(e) if e.products.is_empty() => "None yet".to_owned(),
-            Some(e) => e.products.join(", "),
-            None => "Unknown".to_owned(),
+            Some(e) if e.products.is_empty() => plain("None yet"),
+            Some(e) => e
+                .products
+                .iter()
+                .map(|id| {
+                    view! {
+                        <span data-selectable class=TAG>{id.clone()}</span>
+                    }
+                })
+                .collect_view()
+                .into_any(),
+            None => plain("Unknown"),
         })
     };
     move || {
@@ -40,7 +55,10 @@ pub(super) fn Account() -> impl IntoView {
                 <dl>
                     <Field label="Name" value=profile.name.clone().unwrap_or_default() />
                     <Field label="Email" value=profile.email.clone().unwrap_or_default() />
-                    <Field label="Products" value=owned() />
+                    <div class="flex items-baseline justify-between gap-8 border-t border-white/10 py-3">
+                        <dt class=cn!(EYEBROW, "shrink-0 text-white/40")>"Products"</dt>
+                        <dd class="flex flex-wrap justify-end gap-1.5">{owned}</dd>
+                    </div>
                 </dl>
                 <div class="mt-4 flex gap-2">
                     <Button

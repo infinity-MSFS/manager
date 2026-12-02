@@ -61,7 +61,7 @@ pub(super) fn Navigraph() -> impl IntoView {
         let text = if s.relink_required {
             "Sign in again: Navigraph ended the session."
         } else if s.linked {
-            "Linked. Charts and navdata updates are available."
+            "Linked."
         } else {
             "Not linked."
         };
@@ -142,18 +142,31 @@ fn Navdata() -> impl IntoView {
     move || match report.get() {
         None => view! { <Skeleton class="h-16 w-full" /> }.into_any(),
         Some(Err(e)) => view! { <ErrorNote error=e /> }.into_any(),
-        Some(Ok(r)) => view! {
-            <div>
-                <p class=cn!("mb-2", EYEBROW)>"Navdata"</p>
-                {r.fetch_error.map(|e| view! { <p class="text-sm text-red-300/80">{e}</p> })}
-                {r.items
-                    .into_iter()
-                    .filter(|i| i.installed)
-                    .map(|item| view! { <NavdataRow item=item /> })
-                    .collect_view()}
-            </div>
+        Some(Ok(r)) => {
+            // An aircraft Navigraph publishes no package for has nothing to
+            // update: leave it out, and the section with it when none is
+            // left. A failed lookup still shows, with its error.
+            let failed = r.fetch_error.is_some();
+            let rows: Vec<_> = r
+                .items
+                .into_iter()
+                .filter(|i| i.installed && (failed || i.latest.is_some()))
+                .collect();
+            if rows.is_empty() && !failed {
+                return ().into_any();
+            }
+            view! {
+                <div>
+                    <p class=cn!("mb-2", EYEBROW)>"Navdata"</p>
+                    {r.fetch_error.map(|e| view! { <p class="text-sm text-red-300/80">{e}</p> })}
+                    {rows
+                        .into_iter()
+                        .map(|item| view! { <NavdataRow item=item /> })
+                        .collect_view()}
+                </div>
+            }
+            .into_any()
         }
-        .into_any(),
     }
 }
 

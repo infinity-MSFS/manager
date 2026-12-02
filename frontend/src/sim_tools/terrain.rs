@@ -11,7 +11,9 @@ use crate::state::use_app;
 use infinity_ipc::IpcError;
 use infinity_ipc::catalog::Product;
 use infinity_ipc::dto::{Job, JobPhase};
-use infinity_sim_tools_ipc::terrain::{TERRAIN_JOB_ID, TerrainDownloadArgs, TerrainStatus};
+use infinity_sim_tools_ipc::terrain::{
+    TERRAIN_JOB_ID, TERRAIN_PRODUCT_IDS, TerrainDownloadArgs, TerrainStatus,
+};
 use infinity_sim_tools_ipc::{TerrainCancel, TerrainDownload, TerrainStatusGet};
 use infinity_ui::prelude::*;
 
@@ -25,22 +27,24 @@ pub fn TerrainSettings() -> impl IntoView {
     view! {
         <div class="max-w-2xl">
             <p class="mb-6 font-light text-white/60">
-                "The T-38N's custom ground-map radar renders from this terrain database. Without it the aircraft uses the simulator's built-in terrain radar."
+                "The 10 family and T-38N heavily use this terrain database to provide a realistic terrain radar. Without it the aircraft uses the simulator's built-in terrain radar."
             </p>
             <Database />
         </div>
     }
 }
 
-/// The configurator panel: only for products with the terrain bridge, and
-/// only while the database is missing or downloading, since a working
-/// install needs no attention there.
+/// The configurator panel: only for the aircraft that render from the
+/// database (by id, or by declaring the terrain bridge), and only while it
+/// is missing or downloading, since a working install needs no attention
+/// there.
 pub fn configurator_panel(product: &Product) -> AnyView {
-    if !product
-        .bridges
-        .iter()
-        .any(|b| b.namespace == TERRAIN_NAMESPACE)
-    {
+    let uses_terrain = TERRAIN_PRODUCT_IDS.contains(&product.id.as_str())
+        || product
+            .bridges
+            .iter()
+            .any(|b| b.namespace == TERRAIN_NAMESPACE);
+    if !uses_terrain {
         return ().into_any();
     }
     let app = use_app();
