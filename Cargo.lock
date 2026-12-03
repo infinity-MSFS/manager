@@ -1548,6 +1548,7 @@ dependencies = [
 [[package]]
 name = "flir-env"
 version = "0.1.0"
+source = "git+https://github.com/infinity-MSFS/infinity-flir.git?rev=cd258a446d3bdf6ba97cc6132e650cf54bb56d22#cd258a446d3bdf6ba97cc6132e650cf54bb56d22"
 dependencies = [
  "flir-types",
 ]
@@ -1555,6 +1556,7 @@ dependencies = [
 [[package]]
 name = "flir-pipeline"
 version = "0.1.0"
+source = "git+https://github.com/infinity-MSFS/infinity-flir.git?rev=cd258a446d3bdf6ba97cc6132e650cf54bb56d22#cd258a446d3bdf6ba97cc6132e650cf54bb56d22"
 dependencies = [
  "flir-env",
  "flir-scene",
@@ -1565,6 +1567,7 @@ dependencies = [
 [[package]]
 name = "flir-scene"
 version = "0.1.0"
+source = "git+https://github.com/infinity-MSFS/infinity-flir.git?rev=cd258a446d3bdf6ba97cc6132e650cf54bb56d22#cd258a446d3bdf6ba97cc6132e650cf54bb56d22"
 dependencies = [
  "flir-env",
  "flir-sensor",
@@ -1575,6 +1578,7 @@ dependencies = [
 [[package]]
 name = "flir-sensor"
 version = "0.1.0"
+source = "git+https://github.com/infinity-MSFS/infinity-flir.git?rev=cd258a446d3bdf6ba97cc6132e650cf54bb56d22#cd258a446d3bdf6ba97cc6132e650cf54bb56d22"
 dependencies = [
  "flir-types",
 ]
@@ -1582,6 +1586,7 @@ dependencies = [
 [[package]]
 name = "flir-stream"
 version = "0.1.0"
+source = "git+https://github.com/infinity-MSFS/infinity-flir.git?rev=cd258a446d3bdf6ba97cc6132e650cf54bb56d22#cd258a446d3bdf6ba97cc6132e650cf54bb56d22"
 dependencies = [
  "base64 0.22.1",
  "miniz_oxide 0.8.9",
@@ -1591,6 +1596,7 @@ dependencies = [
 [[package]]
 name = "flir-types"
 version = "0.1.0"
+source = "git+https://github.com/infinity-MSFS/infinity-flir.git?rev=cd258a446d3bdf6ba97cc6132e650cf54bb56d22#cd258a446d3bdf6ba97cc6132e650cf54bb56d22"
 
 [[package]]
 name = "fnv"
@@ -3042,6 +3048,7 @@ dependencies = [
 [[package]]
 name = "infinity-terrain-radar"
 version = "0.1.0"
+source = "git+https://github.com/infinity-MSFS/infinity-terrain-radar.git?rev=c305975e7d4fa865ec335ef5be4c7473875485f0#c305975e7d4fa865ec335ef5be4c7473875485f0"
 dependencies = [
  "bytemuck",
  "image",
@@ -3064,6 +3071,7 @@ dependencies = [
 [[package]]
 name = "infinity-viewports-host"
 version = "0.1.0"
+source = "git+https://github.com/infinity-MSFS/infinity-viewports.git?rev=d827d8b5702bfd52958d7417f5badf1acff329c6#d827d8b5702bfd52958d7417f5badf1acff329c6"
 dependencies = [
  "infinity-viewports-protocol",
  "windows 0.62.2",
@@ -3072,6 +3080,7 @@ dependencies = [
 [[package]]
 name = "infinity-viewports-protocol"
 version = "0.1.0"
+source = "git+https://github.com/infinity-MSFS/infinity-viewports.git?rev=d827d8b5702bfd52958d7417f5badf1acff329c6#d827d8b5702bfd52958d7417f5badf1acff329c6"
 
 [[package]]
 name = "interpolator"
@@ -3122,6 +3131,7 @@ checksum = "8f42a60cbdf9a97f5d2305f08a87dc4e09308d1276d28c869c684d7777685682"
 [[package]]
 name = "itr-format"
 version = "0.1.0"
+source = "git+https://github.com/infinity-MSFS/infinity-terrain-radar.git?rev=c305975e7d4fa865ec335ef5be4c7473875485f0#c305975e7d4fa865ec335ef5be4c7473875485f0"
 dependencies = [
  "bytemuck",
  "memmap2",
