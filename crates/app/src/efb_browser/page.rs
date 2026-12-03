@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! Pure translation between CDP's shapes and the EFB's: navigation history,
 //! the user-agent override, new-tab adoption and screencast frames. Kept
 //! apart from the session so each rule can be tested without an engine.

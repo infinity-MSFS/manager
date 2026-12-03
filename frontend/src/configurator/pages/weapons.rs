@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! Weapon programs (v3 `WeaponsPage.tsx`, v1 T-38 `Weapons`): programs
 //! A-F and GUN under `WPN.programs`, the `WPN.default_program`, and the
 //! CCIP / CCRP reference images. Every known program reads with defaults

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! Turning preferences and sim discovery into the folders the app uses.
 
 use std::path::PathBuf;

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! The LAN EFB mirror server: pairing, WebSocket state sync and static hosting.
 //!
 //! - **Off by default.** Nothing binds until [`EfbServer::start`], which the

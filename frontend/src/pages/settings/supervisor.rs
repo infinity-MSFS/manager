@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! The launch supervisor, which starts the manager when an in-sim aircraft
 //! asks for it: install, start, stop, update, remove.
 

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! What one version of a package is made of.
 //!
 //! On the wire a manifest is zstd-compressed JSON. Chunks are listed once

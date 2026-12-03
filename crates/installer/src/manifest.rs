@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! Package integrity manifests.
 //!
 //! A manifest records the size and SHA-256 of the archive and of every file

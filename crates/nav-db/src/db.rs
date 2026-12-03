@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! One read-only SQLite connection, shared behind a mutex.
 //!
 //! v3 opened a connection per query. Opening is cheap but not free (the

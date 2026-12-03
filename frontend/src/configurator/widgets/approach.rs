@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! approachPick (v3 `ApproachPickWidget`): ILS / VOR for the sibling
 //! airport and runway. Picking one resolves the approach and writes its
 //! data into sibling fields in one edit; `targetMap` renames targets.

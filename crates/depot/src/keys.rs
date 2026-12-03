@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! Storage keys. Clients derive pack keys from the manifest rather than
 //! reading them from it, so a manifest can never point outside its
 //! product's depot.

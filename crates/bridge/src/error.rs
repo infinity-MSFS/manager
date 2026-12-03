@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 use infinity_bridge_host::ErrorKind;
 use infinity_ipc::{IpcError, IpcErrorCode};
 

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! A listener whose connections end when a token is cancelled.
 //!
 //! axum's graceful shutdown stops accepting and drains plain HTTP requests,

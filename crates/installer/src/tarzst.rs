@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! `.tar.zst` extraction into a staging folder.
 //!
 //! Same guarantees as the zip path: every entry's path is proven to stay

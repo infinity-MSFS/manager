@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! What is in a package folder, without the registry's help.
 
 use std::path::{Path, PathBuf};

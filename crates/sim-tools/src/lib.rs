@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! The `infinity-sim-tools` Tauri plugin: the custom terrain radar, the
 //! MD-10 HUD's FLIR (nose camera) and the developer Perf page.
 //!

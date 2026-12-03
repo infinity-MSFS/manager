@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 use crate::catalog;
 use crate::define_commands;
 use crate::dto;

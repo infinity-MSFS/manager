@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! freq (v3 `FreqWidget`): a radio frequency in decimal MHz, snapped to
 //! its band's channel step. The export pipeline converts units if the
 //! output declares a transform.

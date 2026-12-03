@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! The output pipeline: path-targeted ops an `outputs[]` entry applies to the
 //! stored value before it goes to its sink. Authors reference ops by their
 //! `op` tag; the tags and field names are a catalog contract.

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! The bridge to the MD-10 HUD's FLIR gauge.
 //!
 //! Wire protocol (`flir_stream`, the crate both ends use):

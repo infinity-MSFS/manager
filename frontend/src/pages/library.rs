@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 use infinity_ipc::IpcErrorCode;
 use infinity_ipc::catalog::{ChangelogEntry, OwnershipPolicy, Product, ProductId};
 use infinity_ipc::commands as cmd;

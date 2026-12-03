@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! The configurator's frame (v3 `ConfiguratorChrome.tsx`, `actions.ts`):
 //! heading, sidebar with indicators, tabs and actions, and the content
 //! area in the product's `stacked` or `tabs` layout.

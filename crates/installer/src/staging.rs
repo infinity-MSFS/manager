@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! Per-job working files.
 //!
 //! Everything a job writes lives in a `.infinity-staging` folder beside the

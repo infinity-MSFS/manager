@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! The one door to every chart source: lease, validation, caching, retry.
 //!
 //! Caches are memory-only and are dropped the moment the lease locks

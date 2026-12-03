@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! The custom terrain radar: the gauge bridge, the database download and
 //! the prompt to fetch it.
 //!

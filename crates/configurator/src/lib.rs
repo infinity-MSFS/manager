@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! Schema-driven product configurators.
 //!
 //! A product's catalog entry declares a `schema` (rendered by the frontend),

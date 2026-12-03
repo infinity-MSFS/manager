@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! Custom pages (v3 `pages/index.tsx`): tabs whose UX does not fit a flat
 //! field grid. A group `{ "id": ..., "page": "<name>" }` renders the page
 //! instead of fields; the page reads and writes the whole value tree and

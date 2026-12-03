@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! Named pure value transforms, shared by schema `exportTransform`s and the
 //! `transform` migration op. Names are an author-facing contract
 //! (`docs/DEVELOPER_MIGRATION.md` §2): add freely, never rename.

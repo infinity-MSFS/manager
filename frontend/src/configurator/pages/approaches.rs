@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! Approaches page (v3 `ApproachesPage.tsx`): ten fixed slots,
 //! `APP.APP_500` to `APP.APP_509`, as cards in a horizontal scroller (the
 //! mouse wheel pans it, with momentum unless motion is reduced). Each card

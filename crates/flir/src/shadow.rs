@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! Private copies of the viewports DLLs for injection.
 //!
 //! A DLL loaded into the sim is locked on disk until the sim lets go of it.

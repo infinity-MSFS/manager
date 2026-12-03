@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Infinity Simulations LLC.
+# SPDX-License-Identifier: MIT
+
 [package]
 name = "infinity-sim-tools-ipc"
 description = "IPC contract of the infinity-sim-tools plugin (terrain radar, FLIR, Perf). Compiles for native and wasm32."

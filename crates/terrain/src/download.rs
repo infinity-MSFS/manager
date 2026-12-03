@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! Downloading the terrain database.
 //!
 //! The database is one large raw file (`world.itr`), not a package: the

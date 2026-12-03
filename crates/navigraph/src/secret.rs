@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 /// A string that must never reach a log: tokens, client secrets, device
 /// codes. `Debug` prints a placeholder; read it with [`Secret::expose`].
 #[derive(Clone, PartialEq, Eq)]

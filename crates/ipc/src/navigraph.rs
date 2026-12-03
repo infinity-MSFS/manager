@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! Navigraph account linking and navdata updates.
 
 use serde::{Deserialize, Serialize};

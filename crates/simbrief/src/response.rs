@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! The subset of the SimBrief JSON OFP the importer needs. Everything is
 //! `#[serde(default)]` so upstream schema tweaks do not break parsing.
 

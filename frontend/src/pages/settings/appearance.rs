@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 use infinity_ipc::IpcError;
 use infinity_ipc::dto::{Preferences, Theme};
 use infinity_ui::prelude::*;

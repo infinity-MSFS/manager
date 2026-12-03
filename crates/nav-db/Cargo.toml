@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Infinity Simulations LLC.
+# SPDX-License-Identifier: MIT
+
 [package]
 name = "infinity-nav-db"
 description = "Navigation database queries: airports, runways, approaches, waypoints, restrictive airspace and military training routes."

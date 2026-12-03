@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! Windows user profiles the sim could be running under.
 //!
 //! Every layout this crate knows hangs off a profile's `AppData\Roaming` and

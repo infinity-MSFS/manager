@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! Corridor geometry for FAA military training routes (v3
 //! `lib/mtrCorridor.ts`).
 //!

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! Navdata status across products and planning an update. Paths come in
 //! resolved: the app locates each product's package `work` folder (with
 //! `infinity-sim-paths`) and passes it here.

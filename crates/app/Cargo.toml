@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Infinity Simulations LLC.
+# SPDX-License-Identifier: MIT
+
 [package]
 name = "infinity-app"
 description = "The Infinity Manager desktop shell as a library: commands, state and lifecycle, assembled around a set of providers."

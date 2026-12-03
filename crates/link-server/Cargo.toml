@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Infinity Simulations LLC.
+# SPDX-License-Identifier: MIT
+
 [package]
 name = "infinity-link-server"
 description = "Loopback WebSocket that lets in-sim panels open http(s) links in the user's browser."

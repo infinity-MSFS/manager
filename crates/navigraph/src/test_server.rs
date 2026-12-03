@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! A minimal HTTP/1.1 server for tests: one request per connection, routed
 //! by a closure.
 

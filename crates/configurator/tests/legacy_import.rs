@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! v1 `.infinity` import against the captured v1 export. Modern v1 exports
 //! already store MHz COM floats and nested rings, so coercion must be a
 //! byte-identical no-op on the fixture; an "old" variant with legacy COM

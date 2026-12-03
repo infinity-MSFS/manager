@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Infinity Simulations LLC.
+# SPDX-License-Identifier: MIT
+
 [package]
 name = "infinity-auth"
 description = "OAuth 2.0 authorization-code + PKCE identity provider for Infinity Manager. Public client only"

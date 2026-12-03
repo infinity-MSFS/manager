@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! Service control manager operations, run elevated from the manager.
 //! Output goes to stdout/stderr; the manager reads the exit code.
 

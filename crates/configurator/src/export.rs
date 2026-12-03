@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! Schema-driven export: applies each field's `exportTransform` to the
 //! stored value, producing what the deprecated `exportFile` sink writes.
 //!

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 use infinity_bridge::{BridgeManager, DEFAULT_CMD_TIMEOUT};
 use infinity_ipc::commands as cmd;
 use tauri::State;

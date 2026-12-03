@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! Archive extraction into a staging folder.
 //!
 //! Every file is hashed while it is written, so checking the result against

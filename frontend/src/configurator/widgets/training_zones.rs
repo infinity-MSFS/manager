@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! trainingZones (v3 `TrainingZonesWidget`): search and list on the left,
 //! map on the right. A zone comes from restrictive airspace (its rings) or
 //! from a military training route (its corridor, `type: "MTR"`).

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! What a depot install leaves in the package folder: the manifest it was
 //! installed from and the size and modification time each file had when
 //! it was last verified. An update trusts a file whose chunks did not

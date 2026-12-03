@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! "What is in the folder the user just picked?"
 //!
 //! Settings shows these answers before saving an override, so a wrong pick

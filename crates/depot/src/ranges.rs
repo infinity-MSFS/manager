@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! Grouping the chunks a client needs into few HTTP range requests.
 
 use std::collections::BTreeMap;

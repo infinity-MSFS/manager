@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 mod acars;
 mod boot;
 mod commands;
@@ -192,6 +195,9 @@ impl Builder {
                     if let Err(e) = tauri::async_runtime::block_on(efb.server.stop()) {
                         tracing::debug!(error = %e, "EFB server stop");
                     }
+                    // Last: what stopped above may have been using it.
+                    let identity = app.state::<AppState>().providers.identity.clone();
+                    tauri::async_runtime::block_on(identity.settle());
                 }
             });
         Ok(())

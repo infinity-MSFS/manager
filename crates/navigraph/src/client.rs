@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! HTTP client for the Navigraph identity (device flow), charts, navdata and
 //! enroute-tile APIs.
 

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! EFB documents: published manuals plus PDFs the user drops into their
 //! documents folder, rasterised page by page with PDFium.
 //!

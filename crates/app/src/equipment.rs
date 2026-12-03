@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! Equipment persistence: follows every `equip_state` an aircraft pushes on
 //! any bridge, records the user's changes and restores the saved fit when a
 //! new aircraft loads. The rule itself is

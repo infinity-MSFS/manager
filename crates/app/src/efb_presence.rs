@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! What the EFB server's chart lease knows about the simulator: is MSFS
 //! running, and is an aircraft's WASM module connected over its bridge.
 //!

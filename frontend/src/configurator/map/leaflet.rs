@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! The slice of Leaflet's API the map uses. Every binding resolves the
 //! global `L` when called, so these are safe to declare before the script
 //! has loaded; callers load it first ([`crate::configurator::assets`]).

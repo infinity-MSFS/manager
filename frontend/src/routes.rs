@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 pub(crate) const LIBRARY: &str = "/";
 pub(crate) const SETTINGS: &str = "/settings";
 pub(crate) const LOGIN: &str = "/login";

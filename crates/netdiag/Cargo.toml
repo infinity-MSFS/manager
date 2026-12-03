@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Infinity Simulations LLC.
+# SPDX-License-Identifier: MIT
+
 [package]
 name = "infinity-netdiag"
 description = "Boot-time network diagnostics for support logs: proxy and root-store picture, then a DNS, TCP and TLS probe."

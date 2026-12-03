@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! SimBrief flight plan fetching and conversion.
 //!
 //! [`SimBriefClient`] queries the public SimBrief fetcher by pilot ID and

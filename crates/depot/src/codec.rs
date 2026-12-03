@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! Turning raw chunk bytes into stored bytes and back.
 
 use crate::error::{Error, Result};

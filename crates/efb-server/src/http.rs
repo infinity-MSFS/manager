@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! Plain HTTP routes: health, code redemption and the image routes.
 //!
 //! Images go over HTTP rather than the socket because the socket is JSON

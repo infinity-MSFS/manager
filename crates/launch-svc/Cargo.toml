@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Infinity Simulations LLC.
+# SPDX-License-Identifier: MIT
+
 [package]
 name = "infinity-launch-svc"
 description = "Windows service that starts the Infinity Manager when an in-sim aircraft probes the sentinel port."

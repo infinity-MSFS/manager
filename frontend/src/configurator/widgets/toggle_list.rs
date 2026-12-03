@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! toggleList (v3 `ToggleListWidget`): a multi-select stored as the array
 //! of selected item values, in schema order.
 

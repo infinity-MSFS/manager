@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! The Perf page: live timings from a 10-systems `sim-perf` build, analysed
 //! by the plugin and shipped ready to draw.
 

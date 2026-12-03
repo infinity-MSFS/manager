@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! What the host plugs into the server.
 //!
 //! The server owns every wire format (the `cmd` frames, the ui-state keys,

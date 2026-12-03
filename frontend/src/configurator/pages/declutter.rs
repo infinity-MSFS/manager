@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! Declutter page (v3 `DeclutterPage.tsx`): show / hide toggles for the
 //! HUD and MFD readouts beside reference images. Values are `"1"` (show)
 //! and `"0"` (hide) strings under `DECLUTTER.*` and `MFD_DECLUTTER.*`; the

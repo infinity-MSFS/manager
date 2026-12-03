@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! systemd user units: a socket on the sentinel port that activates the
 //! manager. Everything is per user (`$XDG_CONFIG_HOME/systemd/user`,
 //! `systemctl --user`), so nothing here needs elevation.

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! The tray icon. Closing the window hides it to the tray, so aircraft
 //! that depend on the manager keep working; Quit from the tray exits, and
 //! warns first while a gauge is connected.

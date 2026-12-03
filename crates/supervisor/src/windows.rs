@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! The `InfinityLaunchSvc` Windows service.
 //!
 //! Status comes straight from the SCM. Control verbs run the service binary

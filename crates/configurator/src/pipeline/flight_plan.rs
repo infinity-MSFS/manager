@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! `buildFlightPlanBundleV2`: legacy HashMap-keyed flight plans to the
 //! gauge's v2 bundle.
 //!

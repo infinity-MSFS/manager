@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! Loopback WebSocket that lets an in-sim panel open a link in the user's
 //! browser.
 //!

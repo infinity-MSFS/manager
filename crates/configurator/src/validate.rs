@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! Schema sanity checks.
 //!
 //! Deliberately shallow, as in v3: the schema must be an array of nodes with

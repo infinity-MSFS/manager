@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! list and keyedList (v3 `ListWidget`, `KeyedListWidget`).
 //!
 //! A `list` is an array whose items are either objects rendered from

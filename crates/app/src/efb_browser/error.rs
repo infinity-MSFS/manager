@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! Why a browser session could not start or keep going.
 //!
 //! None of these reach the IPC layer: the EFB hears about them as the

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! The gauge's environment report (sim units, every field optional) to the
 //! thermal model's `EnvironmentWire`.
 

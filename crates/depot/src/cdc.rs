@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! Content-defined chunking (FastCDC with normalized chunking).
 //!
 //! Boundaries are picked where a rolling gear hash of the last 64 bytes

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! IPC contract of the `infinity-sim-tools` plugin: the terrain radar
 //! database, the MD-10 HUD's FLIR (nose camera) and the developer Perf page.
 //!

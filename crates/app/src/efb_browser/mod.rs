@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! The EFB's Web tab: pages rendered host-side by a real browser engine and
 //! delivered to the panel as JPEG frames.
 //!

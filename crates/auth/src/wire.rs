@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use base64::Engine as _;
@@ -26,6 +29,13 @@ struct TokenResponse {
     access_token: String,
     refresh_token: Option<String>,
     expires_in: u64,
+}
+
+#[derive(Deserialize)]
+struct OAuthError {
+    error: String,
+    #[serde(default)]
+    error_description: String,
 }
 
 pub(crate) async fn exchange_code(
@@ -75,22 +85,27 @@ async fn token_request(
         .map_err(network)?;
     let status = resp.status();
     if !status.is_success() {
-        // 400/401/403 are the grant being turned down. Anything else (429,
-        // 5xx) is the endpoint having trouble, and the grant may be fine.
-        let code = match status.as_u16() {
-            400 | 401 | 403 => rejected,
-            429 => IpcErrorCode::RateLimited,
+        let body = resp.text().await.unwrap_or_default();
+        let oauth = serde_json::from_str::<OAuthError>(&body).ok();
+        // Only `invalid_grant` says the grant itself is no good. Another
+        // OAuth error is a refusal the grant may outlive, and a 4xx without
+        // one came from something in between (a proxy, a captive portal).
+        let code = match (status.as_u16(), &oauth) {
+            (429, _) => IpcErrorCode::RateLimited,
+            (400 | 401 | 403, Some(e)) if e.error == "invalid_grant" => rejected,
+            (400 | 401 | 403, Some(_)) => IpcErrorCode::AuthForbidden,
             _ => IpcErrorCode::NetworkUnreachable,
         };
-        let body = resp.text().await.unwrap_or_default();
+        let reason = oauth.map_or_else(String::new, |e| {
+            format!(": {} ({})", e.error, e.error_description)
+        });
         return Err(
-            IpcError::new(code, format!("token endpoint returned {status}"))
+            IpcError::new(code, format!("token endpoint returned {status}{reason}"))
                 .with_details(serde_json::json!({ "body": body })),
         );
     }
-    let raw: TokenResponse = resp
-        .json()
-        .await
+    let body = resp.bytes().await.map_err(network)?;
+    let raw: TokenResponse = serde_json::from_slice(&body)
         .map_err(|e| IpcError::internal(format!("token response: {e}")))?;
     Ok(Tokens {
         access_token: raw.access_token,

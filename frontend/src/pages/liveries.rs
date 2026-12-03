@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 use infinity_ipc::catalog::Livery;
 use infinity_ipc::commands as cmd;
 use infinity_ipc::dto::{Channel, livery_job_id};

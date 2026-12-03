@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! Telling the EFB when the remote page wants text (`browser.focus`).
 //!
 //! A probe, not a listener. The obvious design is a page script reporting

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! bool, int, float and string (v3 `BoolWidget`, `IntWidget`,
 //! `FloatWidget`, `StringWidget`).
 

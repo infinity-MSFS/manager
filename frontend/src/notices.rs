@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! App-wide notices: short messages that can carry one action, raised by
 //! any page or extension and shown in a corner stack above every page.
 //!

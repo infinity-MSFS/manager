@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! Finding downloads a previous run of the app left unfinished.
 //!
 //! Jobs live in memory, but a paused or interrupted download stays in the

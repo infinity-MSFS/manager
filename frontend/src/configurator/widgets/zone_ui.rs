@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! UI shared by the zone widgets and the Zones page.
 
 use infinity_ui::prelude::*;

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! The EFB mirror server, as the app runs it: always on loopback for the
 //! in-sim panel, on the network when the user shares it with tablets.
 

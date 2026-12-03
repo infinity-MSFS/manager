@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! Embeds version info and the icon so the service is recognisable in Task
 //! Manager, services.msc and file properties.
 

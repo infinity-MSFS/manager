@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! The loaded configuration and its autosave (v3 `useConfigurator.ts`).
 //!
 //! One `RwSignal<Value>` holds the whole value tree; widgets read their

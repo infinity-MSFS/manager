@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! What an edition can add to the community UI without forking it.
 //!
 //! Every slot takes plain `fn` pointers so an [`Extensions`] value is built

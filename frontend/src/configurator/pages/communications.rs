@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! Communications page (v3 `CommunicationsPage.tsx`): 40 VHF and 40 UHF
 //! presets. `COM.VHF` and `COM.UHF` are arrays of MHz floats; older
 //! encodings (kHz integers, MHz x 100) are normalised on read, as v1 did.

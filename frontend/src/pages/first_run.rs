@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! First-run setup: where products install, the launch supervisor, and
 //! signing in. Finishing or skipping sets `firstRunComplete` (v3's key), so
 //! it shows once. v1 settings are imported automatically at startup; the

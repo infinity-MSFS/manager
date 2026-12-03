@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! Installing from a single archive: the legacy release format (the T-38
 //! and every release before depots).
 //!

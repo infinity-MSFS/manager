@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! Airport charts: one model for every chart source, and the sim-session
 //! lease that gates all of them.
 //!

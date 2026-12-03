@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! The user's Navigraph link: device-flow linking, status and unlinking,
 //! plus authenticated access for the rest of the crate. One per app.
 

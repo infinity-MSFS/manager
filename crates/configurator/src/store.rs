@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! Per-product config store: `<app_data>/configs/<productId>.json`.
 //!
 //! The file format, `.bak` rotation and the one-shot v1 import are shared

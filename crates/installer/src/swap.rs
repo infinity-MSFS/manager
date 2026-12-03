@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! Putting a staged package in place, and taking one away.
 //!
 //! The installed package is never deleted before its replacement is in

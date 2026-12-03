@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! Live equipment over a catalog-declared bridge (v3
 //! `useBridgeEquipment.ts`). The aircraft owns the live fit; what persists
 //! between flights is the backend's (`crate::equipment` in `infinity-app`,

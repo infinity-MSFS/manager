@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! One browser session: an engine process, the page target it is attached
 //! to, the newest frame, and the tasks that pump events and input.
 //!

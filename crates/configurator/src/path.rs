@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! The two path syntaxes catalog authors write.
 //!
 //! **Patterns** (output pipeline ops) are dotted segments plus `*` for every

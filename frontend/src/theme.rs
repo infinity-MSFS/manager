@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! Theme and accent colour, applied at runtime.
 //!
 //! Every accent utility reads `--ac-200` … `--ac-900` (see `style/app.css`),

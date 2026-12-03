@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! ISO-8601 stamps without pulling `chrono`/`time` into the workspace. The
 //! format matches JavaScript's `new Date().toISOString()`
 //! (`YYYY-MM-DDTHH:MM:SS.sssZ`, UTC, ms precision) because that's what the

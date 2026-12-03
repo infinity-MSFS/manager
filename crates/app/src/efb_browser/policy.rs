@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! Which addresses a session may be sent to.
 //!
 //! `browser.*` is a `cmd`, and `cmd` has no per-client authorisation: once a

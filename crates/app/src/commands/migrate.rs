@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! The one-time import of v1's settings.
 //!
 //! v1 managed one aircraft and kept its configuration in a single global

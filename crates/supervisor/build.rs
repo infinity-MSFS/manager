@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! Stages the service binary for `include_bytes!` and records its version.
 //!
 //! Building the service is the release build's job, not this script's:

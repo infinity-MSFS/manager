@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! Where Microsoft Flight Simulator keeps things on this machine.
 //!
 //! [`Locator::discover`] takes one snapshot of every sim install it can find

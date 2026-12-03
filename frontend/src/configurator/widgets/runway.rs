@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! runwayPick (v3 `RunwayPickWidget`): the runways of a sibling airport
 //! field (`dependsOn`, default `Airport_icao`). A runway the new airport
 //! lacks is cleared.

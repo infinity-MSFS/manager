@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! SimBrief for in-sim gauges: a gauge asks over its bridge, the manager
 //! fetches with the saved pilot ID and answers on the same bridge.
 

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -12,18 +15,29 @@ use crate::wire::{self, Tokens};
 use crate::{AuthConfig, TokenStore};
 
 const PENDING_TTL: Duration = Duration::from_secs(10 * 60);
+const RESTORE_RETRY_MIN: Duration = Duration::from_secs(2);
+const RESTORE_RETRY_MAX: Duration = Duration::from_secs(60);
+/// Before a refresh that got no answer is sent once more. Short, to land
+/// inside the identity provider's rotation overlap (if it allows one) in
+/// case the answer was lost on the way back.
+const REFRESH_RETRY: Duration = Duration::from_secs(1);
+/// Longest an exiting app waits for a refresh in flight.
+const SETTLE_TIMEOUT: Duration = Duration::from_secs(5);
 
-#[derive(Debug)]
+/// Clones share one session.
+#[derive(Debug, Clone)]
 pub struct PkceIdentity {
     cfg: AuthConfig,
     http: reqwest::Client,
     store: Arc<dyn TokenStore>,
-    state: Mutex<State>,
+    state: Arc<Mutex<State>>,
     /// Held while a refresh is in flight, so concurrent callers wait for
     /// one refresh instead of each spending the refresh token. With
     /// rotation on, a second use of the same refresh token is a reuse and
     /// the identity provider revokes the whole session.
-    refreshing: Mutex<()>,
+    refreshing: Arc<Mutex<()>>,
+    /// The newest refresh token, while the store refuses to take it.
+    unsaved: Arc<std::sync::Mutex<Option<String>>>,
 }
 
 #[derive(Debug, Default)]
@@ -34,6 +48,15 @@ struct State {
     /// Bumped whenever the session is replaced or ended, so a refresh that
     /// started under an older session cannot write its tokens back.
     generation: u64,
+}
+
+impl State {
+    fn sign_in(&mut self, tokens: Tokens, profile: UserProfile) -> SessionState {
+        self.tokens = Some(tokens);
+        self.profile = Some(profile.clone());
+        self.generation += 1;
+        SessionState::SignedIn { profile }
+    }
 }
 
 #[derive(Debug)]
@@ -62,63 +85,119 @@ impl PkceIdentity {
             cfg,
             http,
             store,
-            state: Mutex::new(State::default()),
-            refreshing: Mutex::new(()),
+            state: Arc::default(),
+            refreshing: Arc::default(),
+            unsaved: Arc::default(),
         })
     }
 
-    pub async fn restore(&self) -> SessionState {
-        let refresh_token = match self.store.load() {
-            Ok(Some(t)) => t,
-            Ok(None) => return SessionState::SignedOut,
-            Err(e) => {
-                tracing::warn!(error = %e, "could not read stored session");
-                return SessionState::SignedOut;
+    /// Signs back in with the stored session. `Ok` is an answer: signed in,
+    /// or nothing valid stored. `Err` means it could not be told (offline, a
+    /// timeout, a locked credential store): the stored session is kept, and
+    /// [`Self::restore_when_reachable`] can pick it up later in this run.
+    pub async fn restore(&self) -> IpcResult<SessionState> {
+        let _refreshing = self.refreshing.lock().await;
+        let generation = {
+            let state = self.state.lock().await;
+            if let Some(profile) = &state.profile {
+                // Signed in by hand in the meantime.
+                return Ok(SessionState::SignedIn {
+                    profile: profile.clone(),
+                });
             }
+            state.generation
+        };
+        let stored = self.newest_refresh_token().inspect_err(|e| {
+            tracing::warn!(error = %e, "could not read stored session");
+        })?;
+        let Some(refresh_token) = stored else {
+            return Ok(SessionState::SignedOut);
         };
         let tokens = match wire::refresh(&self.http, &self.cfg, &refresh_token).await {
             Ok(tokens) => tokens,
             // Only the identity provider turning the token down ends the
             // session. Offline, a timeout or a 5xx says nothing about it.
             Err(e) if e.code == IpcErrorCode::AuthExpired => {
-                tracing::info!(code = %e.code, "stored session no longer valid");
+                tracing::warn!(error = %e, "stored session no longer valid");
+                *self.unsaved() = None;
                 if let Err(e) = self.store.clear() {
                     tracing::warn!(error = %e, "could not clear stored session");
                 }
-                return SessionState::SignedOut;
+                return Ok(SessionState::SignedOut);
             }
             Err(e) => {
-                tracing::warn!(error = %e, "could not restore session; keeping it for next launch");
-                return SessionState::SignedOut;
+                tracing::warn!(error = %e, "could not restore session; keeping it");
+                return Err(e);
             }
         };
         // Rotation has spent the stored token: keep its replacement before
         // anything else can fail.
-        if let Some(rt) = &tokens.refresh_token
-            && let Err(e) = self.store.save(rt)
         {
-            tracing::warn!(error = %e, "could not store rotated session");
-        }
-        match self.establish(Ok(tokens)).await {
-            Ok(state) => state,
-            Err(e) => {
-                tracing::warn!(error = %e, "could not restore session; keeping it for next launch");
-                SessionState::SignedOut
+            let state = self.state.lock().await;
+            if state.generation != generation {
+                return Ok(SessionState::SignedOut);
             }
+            self.keep(&tokens);
+        }
+        let profile = wire::userinfo(&self.http, &self.cfg, &tokens.access_token)
+            .await
+            .inspect_err(|e| {
+                tracing::warn!(error = %e, "could not load the profile; keeping the session");
+            })?;
+        let mut state = self.state.lock().await;
+        if state.generation != generation {
+            return Ok(SessionState::SignedOut);
+        }
+        Ok(state.sign_in(tokens, profile))
+    }
+
+    /// After [`Self::restore`] failed: tries again until there is an answer,
+    /// so starting before the network is up does not cost a sign-in.
+    pub async fn restore_when_reachable(&self) -> SessionState {
+        let mut delay = RESTORE_RETRY_MIN;
+        loop {
+            tokio::time::sleep(delay).await;
+            delay = (delay * 2).min(RESTORE_RETRY_MAX);
+            match self.restore().await {
+                Ok(_) => break,
+                // Refused for a reason waiting does not change, such as a
+                // blocked account.
+                Err(e) if e.code == IpcErrorCode::AuthForbidden => break,
+                Err(_) => {}
+            }
+        }
+        // Not restore's own answer: a sign-in may be pending in the browser.
+        self.session().await
+    }
+
+    /// Stores the newest refresh token. The one it replaces is already
+    /// spent, so if the store refuses, it is held in memory instead.
+    fn keep(&self, tokens: &Tokens) {
+        let Some(rt) = &tokens.refresh_token else {
+            return;
+        };
+        let unsaved = match self.store.save(rt) {
+            Ok(()) => None,
+            Err(e) => {
+                tracing::warn!(error = %e, "could not store the rotated session");
+                Some(rt.clone())
+            }
+        };
+        *self.unsaved() = unsaved;
+    }
+
+    fn newest_refresh_token(&self) -> IpcResult<Option<String>> {
+        let unsaved = self.unsaved().clone();
+        match unsaved {
+            Some(rt) => Ok(Some(rt)),
+            None => self.store.load(),
         }
     }
 
-    async fn establish(&self, tokens: IpcResult<Tokens>) -> IpcResult<SessionState> {
-        let tokens = tokens?;
-        let profile = wire::userinfo(&self.http, &self.cfg, &tokens.access_token).await?;
-        if let Some(rt) = &tokens.refresh_token {
-            self.store.save(rt)?;
-        }
-        let mut state = self.state.lock().await;
-        state.tokens = Some(tokens);
-        state.profile = Some(profile.clone());
-        state.generation += 1;
-        Ok(SessionState::SignedIn { profile })
+    fn unsaved(&self) -> std::sync::MutexGuard<'_, Option<String>> {
+        self.unsaved
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 }
 
@@ -187,9 +266,16 @@ impl IdentityProvider for PkceIdentity {
                 "sign-in state mismatch",
             ));
         }
+        // A restore or refresh of the previous session finishes first, so it
+        // cannot store its token over this one's.
+        let _refreshing = self.refreshing.lock().await;
         let tokens =
-            wire::exchange_code(&self.http, &self.cfg, &params.code, &pending.pkce.verifier).await;
-        self.establish(tokens).await
+            wire::exchange_code(&self.http, &self.cfg, &params.code, &pending.pkce.verifier)
+                .await?;
+        let profile = wire::userinfo(&self.http, &self.cfg, &tokens.access_token).await?;
+        let mut state = self.state.lock().await;
+        self.keep(&tokens);
+        Ok(state.sign_in(tokens, profile))
     }
 
     async fn logout(&self) -> IpcResult<()> {
@@ -202,6 +288,7 @@ impl IdentityProvider for PkceIdentity {
             };
             rt
         };
+        *self.unsaved() = None;
         self.store.clear()?;
         if let Some(rt) = refresh_token
             && let Err(e) = wire::revoke(&self.http, &self.cfg, &rt).await
@@ -221,12 +308,37 @@ impl IdentityProvider for PkceIdentity {
     async fn renew(&self) -> IpcResult<()> {
         self.refresh(true).await.map(drop)
     }
+
+    async fn settle(&self) {
+        let Ok(_refreshing) = tokio::time::timeout(SETTLE_TIMEOUT, self.refreshing.lock()).await
+        else {
+            tracing::warn!("exiting with a token refresh still in flight");
+            return;
+        };
+        // Last chance for a token the store refused earlier.
+        let unsaved = self.unsaved().clone();
+        if let Some(rt) = unsaved
+            && let Err(e) = self.store.save(&rt)
+        {
+            tracing::warn!(error = %e, "exiting without storing the session");
+        }
+    }
 }
 
 impl PkceIdentity {
     /// Spends the refresh token for a new access token. Without `force`, a
     /// token another caller refreshed while we waited is used instead.
+    ///
+    /// Runs as its own task: a caller that times out or is cancelled must
+    /// not drop the answer, which holds the only valid refresh token.
     async fn refresh(&self, force: bool) -> IpcResult<AccessToken> {
+        let this = self.clone();
+        tokio::spawn(async move { this.refresh_now(force).await })
+            .await
+            .map_err(|e| IpcError::internal(format!("token refresh: {e}")))?
+    }
+
+    async fn refresh_now(&self, force: bool) -> IpcResult<AccessToken> {
         let _refreshing = self.refreshing.lock().await;
         // Whoever held the gate before us may have refreshed already.
         let (generation, refresh_token) = {
@@ -244,21 +356,24 @@ impl PkceIdentity {
         // Another process sharing the store may have rotated the token
         // since we read it; ours would then be a reuse. The store has the
         // newest.
-        let refresh_token = match self.store.load() {
-            Ok(Some(stored)) => stored,
+        let refresh_token = match self.newest_refresh_token() {
+            Ok(Some(newest)) => newest,
             _ => refresh_token,
         };
 
-        let tokens = wire::refresh(&self.http, &self.cfg, &refresh_token).await?;
+        let mut answer = wire::refresh(&self.http, &self.cfg, &refresh_token).await;
+        if matches!(&answer, Err(e) if e.code == IpcErrorCode::NetworkUnreachable) {
+            tokio::time::sleep(REFRESH_RETRY).await;
+            answer = wire::refresh(&self.http, &self.cfg, &refresh_token).await;
+        }
+        let tokens = answer.inspect_err(|e| tracing::warn!(error = %e, "token refresh failed"))?;
         let mut state = self.state.lock().await;
         if state.generation != generation {
             // Signed out (or in as someone else) while refreshing: these
             // tokens belong to a session that no longer exists.
             return Err(IpcError::new(IpcErrorCode::AuthRequired, "not signed in"));
         }
-        if let Some(rt) = &tokens.refresh_token {
-            self.store.save(rt)?;
-        }
+        self.keep(&tokens);
         let access = AccessToken::new(tokens.access_token.clone());
         state.tokens = Some(tokens);
         Ok(access)
@@ -406,8 +521,8 @@ mod tests {
         assert!(!requests[0].contains("spent-here"));
     }
 
-    /// A status-only endpoint: every request gets `status` and no tokens.
-    fn failing_token_server(status: &'static str) -> url::Url {
+    /// Every request gets `status` and `body`.
+    fn failing_token_server(status: &'static str, body: &'static str) -> url::Url {
         use std::io::{Read, Write};
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap();
@@ -418,7 +533,8 @@ mod tests {
                 let _ = stream.read(&mut buf);
                 let _ = write!(
                     stream,
-                    "HTTP/1.1 {status}\r\ncontent-length: 0\r\nconnection: close\r\n\r\n"
+                    "HTTP/1.1 {status}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                    body.len()
                 );
             }
         });
@@ -428,14 +544,131 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn restore_keeps_the_session_unless_it_was_rejected() {
         let mut p = provider();
-        p.cfg.endpoints.token = failing_token_server("503 Service Unavailable");
         p.store.save("refresh-0").unwrap();
-        assert_eq!(p.restore().await, SessionState::SignedOut);
-        assert_eq!(p.store.load().unwrap().as_deref(), Some("refresh-0"));
+        let unreachable = IpcErrorCode::NetworkUnreachable;
+        for (status, body, code) in [
+            ("503 Service Unavailable", "", unreachable),
+            // A firewall or captive portal, not the identity provider.
+            ("403 Forbidden", "<html>blocked</html>", unreachable),
+            (
+                "403 Forbidden",
+                r#"{"error":"unauthorized","error_description":"user is blocked"}"#,
+                IpcErrorCode::AuthForbidden,
+            ),
+        ] {
+            p.cfg.endpoints.token = failing_token_server(status, body);
+            assert_eq!(p.restore().await.unwrap_err().code, code, "{status} {body}");
+            assert_eq!(p.store.load().unwrap().as_deref(), Some("refresh-0"));
+        }
 
-        p.cfg.endpoints.token = failing_token_server("403 Forbidden");
-        assert_eq!(p.restore().await, SessionState::SignedOut);
+        p.cfg.endpoints.token = failing_token_server(
+            "403 Forbidden",
+            r#"{"error":"invalid_grant","error_description":"Unknown or invalid refresh token."}"#,
+        );
+        assert_eq!(p.restore().await.unwrap(), SessionState::SignedOut);
         assert_eq!(p.store.load().unwrap(), None);
+    }
+
+    /// Answers `failures` requests with a 503, then serves both the token
+    /// and the userinfo endpoint.
+    fn recovering_server(failures: usize) -> url::Url {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        std::thread::spawn(move || {
+            for (n, stream) in listener.incoming().enumerate() {
+                let Ok(mut stream) = stream else { return };
+                let mut request = String::new();
+                let mut buf = [0u8; 4096];
+                // The form may arrive after the headers.
+                while !request.contains("grant_type=") && !request.starts_with("GET ") {
+                    match stream.read(&mut buf) {
+                        Ok(read) if read > 0 => {
+                            request.push_str(&String::from_utf8_lossy(&buf[..read]));
+                        }
+                        _ => break,
+                    }
+                }
+                let (status, body) = if n < failures {
+                    ("503 Service Unavailable", "")
+                } else {
+                    (
+                        "200 OK",
+                        r#"{"access_token":"a","refresh_token":"refresh-1","expires_in":3600,"sub":"u"}"#,
+                    )
+                };
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 {status}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+            }
+        });
+        url::Url::parse(&format!("http://{addr}/")).unwrap()
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_failed_restore_recovers_in_the_same_run() {
+        let mut p = provider();
+        let url = recovering_server(2);
+        p.cfg.endpoints.token = url.clone();
+        p.cfg.endpoints.userinfo = url;
+        p.store.save("refresh-0").unwrap();
+
+        p.restore().await.unwrap_err();
+        assert_eq!(p.session().await, SessionState::SignedOut);
+        assert!(matches!(
+            p.restore_when_reachable().await,
+            SessionState::SignedIn { .. }
+        ));
+        assert_eq!(p.store.load().unwrap().as_deref(), Some("refresh-1"));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_cancelled_caller_does_not_lose_the_rotated_token() {
+        let (token_url, _hits) = token_server();
+        let mut p = provider();
+        p.cfg.endpoints.token = token_url;
+        p.state.lock().await.tokens = Some(expired("refresh-0"));
+        p.store.save("refresh-0").unwrap();
+
+        // The server takes 150 ms to answer.
+        tokio::time::timeout(Duration::from_millis(50), p.access_token())
+            .await
+            .unwrap_err();
+        p.settle().await;
+        assert_eq!(p.store.load().unwrap().as_deref(), Some("refresh-1"));
+    }
+
+    /// Holds a token it will not replace.
+    #[derive(Debug)]
+    struct ReadOnlyStore;
+
+    impl TokenStore for ReadOnlyStore {
+        fn load(&self) -> IpcResult<Option<String>> {
+            Ok(Some("refresh-0".into()))
+        }
+        fn save(&self, _: &str) -> IpcResult<()> {
+            Err(IpcError::internal("read only"))
+        }
+        fn clear(&self) -> IpcResult<()> {
+            Ok(())
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_token_the_store_refused_is_still_the_next_one_spent() {
+        let (token_url, _hits, requests) = recording_token_server();
+        let mut p = provider();
+        p.cfg.endpoints.token = token_url;
+        p.store = Arc::new(ReadOnlyStore);
+        p.state.lock().await.tokens = Some(expired("refresh-0"));
+
+        p.renew().await.unwrap();
+        p.renew().await.unwrap();
+        let requests = requests.lock().unwrap();
+        assert!(requests[0].contains("refresh_token=refresh-0"));
+        assert!(requests[1].contains("refresh_token=refresh-1"));
     }
 
     fn expired(refresh: &str) -> Tokens {

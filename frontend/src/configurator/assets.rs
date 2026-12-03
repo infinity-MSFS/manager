@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! Loads vendored scripts and stylesheets from `public/vendor/` on first
 //! use. The app's CSP allows scripts only from `'self'`, so nothing comes
 //! from a CDN; loading lazily keeps Leaflet off the startup path.

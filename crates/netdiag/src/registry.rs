@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! The few registry values the environment line reports.
 
 #![allow(unsafe_code)]

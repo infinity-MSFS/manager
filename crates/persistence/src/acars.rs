@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! The saved ACARS account, per bridge namespace: `<app_data>/acars/<ns>.json`.
 //!
 //! The aircraft's ACARS link (the Hoppie network) needs the user's callsign

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! Downloads a navdata package and installs it as
 //! `<work>/NavigationData`, the layout the v3 manager and Navigraph Hub
 //! produce: the archive's contents (minus a single shared top folder) plus a

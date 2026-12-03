@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! The configurator workflows the app exposes as commands: each one runs the
 //! engine steps in the right order against a [`ConfigStore`]. Everything the
 //! app resolves (work directory, bridges, the clock, dialog paths) comes in

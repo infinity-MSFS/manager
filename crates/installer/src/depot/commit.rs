@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! Putting staged files into the install folder.
 //!
 //! A first install is one folder rename. An update or repair replaces

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! Rendering a whole error chain, and guessing which layer failed.
 //!
 //! `reqwest::Error`'s `Display` is the outer layer only ("error sending

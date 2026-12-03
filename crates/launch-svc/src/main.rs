@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! `infinity-launch-svc`: the Windows service that keeps the Infinity
 //! Manager reachable from the sim.
 //!

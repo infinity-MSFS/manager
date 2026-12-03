@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! Navigraph, SimBrief and the EFB tablet server.
 
 use infinity_ipc::commands as cmd;
@@ -203,8 +206,8 @@ fn NavdataRow(item: NavdataItem) -> impl IntoView {
                 </div>
                 {move || match job.get() {
                     Some(j) if j.is_active() => {
-                        let pct = j.progress.and_then(|p| p.fraction()).unwrap_or(0.0) * 100.0;
-                        view! { <div class="w-40"><Progress value=Signal::derive(move || pct) /></div> }.into_any()
+                        let fraction = j.progress.and_then(|p| p.fraction()).unwrap_or(0.0);
+                        view! { <div class="w-40"><Progress value=Signal::from(fraction) /></div> }.into_any()
                     }
                     _ => view! {
                         <Button

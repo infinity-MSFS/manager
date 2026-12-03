@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! `cmd` frames the server answers itself through a provider.
 //!
 //! Requests come in as `<area>.<verb>` and are answered with a broadcast

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! PDFs the user drops into a folder, for a [`crate::DocProvider`] to list
 //! alongside its own. Rendering is the provider's business.
 

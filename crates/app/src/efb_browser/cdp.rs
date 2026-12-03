@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! A minimal Chrome DevTools Protocol client.
 //!
 //! Hand-rolled rather than `chromiumoxide`: the browser needs about a dozen

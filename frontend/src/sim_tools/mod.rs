@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! Views for the `infinity-sim-tools` plugin: the terrain radar database
 //! (a Settings section and a configurator panel) and the developer Perf
 //! page (with the FLIR panel).

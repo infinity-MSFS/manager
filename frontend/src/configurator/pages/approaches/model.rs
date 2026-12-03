@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! The approach slot model and its pure rules (v3 `ApproachesPage.tsx`,
 //! which ported v1's `ApproachCard` and `arcUtils`).
 //!

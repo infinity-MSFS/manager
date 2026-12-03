@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! The map's right-click menu (v3 `components/map/MapContextMenu.tsx`):
 //! nearby waypoints for flight plans and destinations, or nearby airspace
 //! and military training routes for zones.

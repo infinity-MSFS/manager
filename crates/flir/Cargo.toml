@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Infinity Simulations LLC.
+# SPDX-License-Identifier: MIT
+
 [package]
 name = "infinity-flir-engine"
 description = "The MD-10 HUD's FLIR for the manager: the infinity-viewports nose camera developed by infinity-flir on its own thread."

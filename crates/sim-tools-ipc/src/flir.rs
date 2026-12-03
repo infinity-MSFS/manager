@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! The MD-10 HUD's FLIR: diagnostics, tunables and the preview.
 
 use serde::{Deserialize, Serialize};

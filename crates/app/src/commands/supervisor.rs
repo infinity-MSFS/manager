@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! The launch supervisor; see `infinity_supervisor`.
 
 use infinity_ipc::commands as cmd;

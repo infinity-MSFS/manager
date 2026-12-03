@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! Saved equipment, per bridge namespace: `<app_data>/equipment/<ns>.json`.
 //!
 //! The aircraft owns the live fit; this is what survives between flights

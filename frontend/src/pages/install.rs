@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 use infinity_ipc::IpcError;
 use infinity_ipc::commands as cmd;
 use infinity_ipc::dto::{
@@ -167,7 +170,7 @@ fn Running(job: Job, on_pause: Callback<()>, on_cancel: Callback<()>) -> impl In
                 <span class=cn!(EYEBROW, "text-white/70")>{format!("{label} · v{}", job.version)}</span>
                 <span class="text-accent-300">{job.progress.map(amount)}</span>
             </div>
-            <Progress value=Signal::derive(move || fraction * 100.0) />
+            <Progress value=Signal::from(fraction) />
             {speed.map(|s| view! {
                 <p class="mt-1 text-right font-mono text-[11px] text-white/50">{s}</p>
             })}

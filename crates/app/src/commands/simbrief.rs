@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 use infinity_ipc::commands as cmd;
 use infinity_ipc::events::PreferencesChanged;
 use infinity_persistence::PreferencesStore;

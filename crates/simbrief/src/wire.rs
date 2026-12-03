@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! The SimBrief dialect spoken to the aircraft, over the CommBus bridge
 //! (gauge-initiated fetches) and the EFB (`fpl.*`). Both transports share
 //! the payload and the error codes; only the envelopes differ. The host

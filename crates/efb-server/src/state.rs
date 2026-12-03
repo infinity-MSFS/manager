@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! The authoritative EFB state.
 //!
 //! Full `sim` and `ui` maps plus a sequence counter per channel. Every

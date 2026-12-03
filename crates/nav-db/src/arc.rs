@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! Turning airspace boundaries into drawable rings. Pure geometry.
 //!
 //! ARINC 424 boundaries are points joined by great-circle lines, except

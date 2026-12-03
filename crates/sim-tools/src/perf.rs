@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! Live timings from a 10-systems build with its `sim-perf` probes compiled
 //! in (`cargo fs-build --perf` there).
 //!

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! Approach resolution: from a runway and approach type to the fixes,
 //! course, glideslope and navaid the gauge flies.
 //!

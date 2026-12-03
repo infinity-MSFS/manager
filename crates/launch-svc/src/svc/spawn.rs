@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! Starting the manager in the active console user's session.
 //!
 //! The service runs as LocalSystem, but the manager must run as the user at

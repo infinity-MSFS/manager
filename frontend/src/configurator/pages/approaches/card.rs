@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! One approach slot (v3 `ApproachCard`). The airport, runway and type
 //! drive everything: changing any of them clears the nav-derived fields,
 //! and once the selection settles the card fills itself from the nav

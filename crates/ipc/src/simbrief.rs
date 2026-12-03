@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! Wire payload emitted to the WASM gauge and the EFB.
 //!
 //! Must stay byte-compatible with the receiver in

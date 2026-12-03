@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! Flight Plans page (v3 `FlightPlansPage.tsx`): `FLIGHT_PLANS` keyed
 //! `00`, `01`, ... each `{ name, waypoints: [{ ident, lat, lon }] }`. Plan
 //! list and waypoint editor on the left, every plan drawn on the map with

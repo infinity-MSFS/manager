@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! The sim-session lease: whether charts may be served at all.
 //!
 //! Three independent signals, all required, checked on every request:

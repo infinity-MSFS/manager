@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 use infinity_efb_server::DEFAULT_TOKEN_TTL_SECS;
 use infinity_ipc::IpcError;
 use infinity_ipc::commands as cmd;

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! End-to-end jobs against a local HTTP server.
 
 use std::collections::HashMap;

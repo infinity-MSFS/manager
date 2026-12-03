@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! Sidebar status lights (v3 `indicators.tsx`), one per `IndicatorSpec`.
 //!
 //! The bridge light follows `bridge:connection` events after one status

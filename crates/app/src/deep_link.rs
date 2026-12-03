@@ -1,4 +1,6 @@
-use infinity_ipc::dto::SessionState;
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 use tauri::Manager;
 use tauri_plugin_deep_link::DeepLinkExt;
 
@@ -32,7 +34,9 @@ fn dispatch(app: &tauri::AppHandle, url: url::Url) {
             Ok(state) => state,
             Err(e) => {
                 tracing::warn!(code = %e.code, "sign-in failed");
-                SessionState::SignedOut
+                // A stale or repeated callback does not end a session that
+                // is already there.
+                identity.session().await
             }
         };
         crate::presets::session_changed(&app, &state);

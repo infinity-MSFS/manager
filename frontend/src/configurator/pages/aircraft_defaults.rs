@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! Aircraft Defaults (v3 `AircraftDefaultsPage.tsx`, v1 T-38 `Defaults`):
 //! the `MAIN` and `IFF` sections as EGI, IFF, alerts, navigation
 //! frequencies and courses. Values are strings on the wire; VOR and ILS

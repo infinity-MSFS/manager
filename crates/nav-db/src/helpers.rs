@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! Distance math, identifier cleanup and tolerant column reads.
 
 use rusqlite::Row;

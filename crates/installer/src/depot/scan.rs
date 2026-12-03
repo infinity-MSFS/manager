@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! Comparing an installed package with a manifest.
 //!
 //! Each file is read in the manifest's chunk layout and every chunk-sized

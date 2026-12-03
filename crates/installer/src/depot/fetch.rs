@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! Downloading chunks: many range requests in parallel, each streamed and
 //! cut into chunks as bytes arrive.
 //!

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! Navigraph's charts index (`GET /v2/charts/{icao}`) in the hub's model.
 //!
 //! Lenient by design: a chart with a field missing or mistyped is kept with

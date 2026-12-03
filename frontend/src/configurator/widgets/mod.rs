@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! Widget registry (v3 `widgets/index.tsx`). A widget renders one field
 //! from its schema node, its current value and a change callback. Adding a
 //! widget is one module and one arm in [`render`].

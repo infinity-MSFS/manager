@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Infinity Simulations LLC.
+# SPDX-License-Identifier: MIT
+
 [package]
 name = "infinity-depot"
 description = "Content-addressed, chunked package format: the manifest, the chunker, chunk codecs and the builder that turns a package folder into packs."

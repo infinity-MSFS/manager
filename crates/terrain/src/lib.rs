@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! The custom terrain radar for the manager.
 //!
 //! [`TerrainEngine`] wraps the headless `infinity-terrain-radar` renderer.

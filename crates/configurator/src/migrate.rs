@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! Schema-version migrations: a contiguous `from -> from + 1` ladder of
 //! declarative ops that brings a stored config up to the catalog's version.
 //!

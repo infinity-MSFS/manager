@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 use std::time::Duration;
 
 use infinity_ipc::dto::{Sim, SimStatus};

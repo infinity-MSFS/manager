@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! The mirror SPAs. Each aircraft's EFB is its own build, and a tablet opens
 //! one address for all of them, so the server picks.
 //!

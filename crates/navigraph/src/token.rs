@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! Keeps a live Navigraph access token (and tile cookies), refreshing and
 //! persisting the rotated refresh token as needed.
 

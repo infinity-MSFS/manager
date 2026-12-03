@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! The depot format: how a product package is stored on the CDN as
 //! content-addressed chunks, and how a client knows what to fetch.
 //!

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! Turning a package folder into a manifest and the packs it needs.
 //!
 //! Chunks already published by an earlier manifest of the product are

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! Destinations page (v3 `DestinationsPage.tsx`): `DST` keyed by number
 //! (`201` ... `499`), each `{ lat, lon, elevation }`. List on the left, red
 //! markers on the map. Clicking the map drops a destination; right-click

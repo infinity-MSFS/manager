@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 use async_trait::async_trait;
 use infinity_ipc::catalog::{
     Catalog, ChangelogEntry, EfbDocMeta, OwnershipPolicy, PackageSpec, PresignArtifact, Product,

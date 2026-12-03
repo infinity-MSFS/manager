@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! Schema renderer (v3 `ConfiguratorRenderer.tsx`): groups to fields to
 //! widgets. A group with `page` hands the whole tab to a registered page.
 

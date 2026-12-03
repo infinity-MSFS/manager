@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! Tracing init: stdout (dev) plus a daily log file the manager prunes itself.
 //!
 //! A release build is a windowed app with no console, so without the file

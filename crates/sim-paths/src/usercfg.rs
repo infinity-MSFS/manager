@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! `UserCfg.opt`, the sim's own record of where it keeps packages.
 //!
 //! The Community folder is wherever the user told the sim installer to put

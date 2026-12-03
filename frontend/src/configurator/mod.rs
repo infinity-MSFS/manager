@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! Per-aircraft settings (v3 `features/configurator`, `pages/configure`).
 //!
 //! The catalog declares a product's configurator: a schema of groups and

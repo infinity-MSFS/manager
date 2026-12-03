@@ -1,3 +1,8 @@
+/*
+ * Copyright (c) 2026 Infinity Simulations LLC.
+ * SPDX-License-Identifier: MIT
+ */
+
 /** @type {import('tailwindcss').Config} */
 
 const { uiRoot, coreRoot } = require("./.generated/paths.js");

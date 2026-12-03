@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! The two seams a build plugs in: where the Navigraph app credentials come
 //! from, and where the user's refresh token is kept. The community build
 //! uses the local implementations here; the official build supplies its own.

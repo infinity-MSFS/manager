@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! Pure flight-plan logic (v3 `FlightPlansPage.tsx` helpers): catalog
 //! custom waypoints, `DEST XX` lookups against the `DST` section, the
 //! compiled route string and route-token parsing.

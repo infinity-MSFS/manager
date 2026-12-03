@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! Providers that need nothing but a file or a public HTTP API, and helpers
 //! for the ones the app has to write itself.
 

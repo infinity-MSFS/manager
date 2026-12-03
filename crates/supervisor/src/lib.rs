@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! The launch supervisor: whatever starts the manager when an in-sim
 //! aircraft needs it and it is not running.
 //!

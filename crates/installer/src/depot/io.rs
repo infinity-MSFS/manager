@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! Positional file IO, so many chunks can be written into one file from
 //! several threads without sharing a cursor.
 

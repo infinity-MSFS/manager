@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Infinity Simulations LLC.
+# SPDX-License-Identifier: MIT
+
 [package]
 name = "infinity-installer"
 description = "Downloads, verifies and installs product packages, and keeps track of what is installed."

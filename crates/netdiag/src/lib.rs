@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! Boot-time network diagnostics, written to the log for support.
 //!
 //! When "nothing downloads" for one user, the log has to say which layer

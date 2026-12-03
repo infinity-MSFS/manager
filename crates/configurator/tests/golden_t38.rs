@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! Byte-for-byte parity with the T-38 `sendConfigToAircraft` payload the
 //! WASM gauge consumes. The input is a v1 manager capture; the golden is the
 //! current wire (flight plans in the v2 bundle shape), identical to v3's.

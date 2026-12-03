@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 fn main() {
     let mut extensions = infinity_manager_ui::Extensions::default();
     // Built from this repository, so the developer tools are everyone's.

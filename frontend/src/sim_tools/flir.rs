@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! The MD-10 HUD FLIR panel (developer tooling).
 //!
 //! The picture comes from a nose camera that infinity-viewports adds to the

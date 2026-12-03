@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! Transient notices for action results (v3 `lib/toast`).
 
 use infinity_ipc::IpcError;

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! The configurator's map (v3 `components/map/InteractiveMap.tsx`): Leaflet
 //! 1.9.4, vendored under `public/vendor/leaflet/` and loaded on first use
 //! (see [`super::assets`]). Tiles are the same as v3: CARTO dark, Esri

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! Frames shared with `rescript-efb-mirror` clients.
 //!
 //! `rescript-efb-mirror/DESIGN.md` is the contract; a change here is a

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! Queries against an aircraft's Navigraph-format navigation database
 //! (`<work>/NavigationData/nav.s3db`).
 

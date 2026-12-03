@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! ACARS account persistence: follows every `acars.account` an aircraft
 //! pushes on any bridge, saves the callsign and logon code the user typed
 //! into the aircraft's EFB, and hands them back when the aircraft next

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! Navigation database shapes. Field names are v3's wire format, which
 //! configurator widgets and the in-sim gauges read: snake_case, and
 //! `ApproachData` keeps the gauge's spellings. Do not rename.

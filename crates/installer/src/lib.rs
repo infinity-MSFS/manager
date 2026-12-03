@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! Installs product packages into the sim's install folder, and verifies
 //! and repairs them.
 //!

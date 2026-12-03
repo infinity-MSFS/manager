@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! Repairs a main window restored at a degenerate size.
 //!
 //! The window-state plugin can persist the geometry of a minimized window

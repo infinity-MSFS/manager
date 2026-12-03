@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! Pairing: the per-install secret, the tokens signed with it, and the short
 //! codes a tablet trades for a token.
 //!

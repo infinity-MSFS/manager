@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! The saved side of the equipment page: presets, each variant's last fit
 //! and what it starts the next flight with. The backend owns the file and
 //! the restore (`infinity-app`'s `equipment` module); this follows its

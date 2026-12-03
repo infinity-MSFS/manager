@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! The configurator schema contract (v3 `schema.ts`): groups of fields,
 //! addressed by dotted paths into one JSON value tree. The schema is opaque
 //! JSON so authors can add widget props without touching the contract;

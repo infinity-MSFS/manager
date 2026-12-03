@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! Resumable archive downloads.
 //!
 //! A partial download is only resumed when it is provably the same file:

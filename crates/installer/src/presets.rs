@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! Preset visibility: which of a package's sim presets the account may fly.
 //!
 //! The sim lists a preset when its `aircraft.cfg` says `isUserSelectable=1`.

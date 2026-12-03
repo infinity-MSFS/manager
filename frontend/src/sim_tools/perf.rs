@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! Developer-only live performance page for the 10-systems WASM modules,
 //! with the MD-10 HUD FLIR panel as its second tab.
 //!

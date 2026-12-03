@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! noFlyZones (v3 `NoFlyZonesWidget`): circles of name, centre, radius
 //! (nm) and colour, listed beside the map.
 

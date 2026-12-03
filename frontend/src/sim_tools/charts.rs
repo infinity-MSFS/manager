@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! The Perf page's charts: plain SVG and divs, no charting dependency, so a
 //! refresh four times a second re-renders cheaply.
 

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 use async_trait::async_trait;
 use infinity_ipc::IpcResult;
 use infinity_ipc::dto::SessionState;
@@ -23,6 +26,10 @@ pub trait IdentityProvider: Send + Sync + std::fmt::Debug {
     async fn renew(&self) -> IpcResult<()> {
         Ok(())
     }
+    /// Waits, briefly, for a token refresh in flight. Call before the
+    /// process exits: one cut off after the identity provider answered
+    /// loses the rotated token, and with it the session.
+    async fn settle(&self) {}
 }
 
 #[derive(Clone)]

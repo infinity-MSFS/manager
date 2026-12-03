@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! The small markdown subset release notes use: headings, bullet lists,
 //! paragraphs and `**bold**`. Rendered as views, never as raw HTML, so
 //! notes cannot inject markup.

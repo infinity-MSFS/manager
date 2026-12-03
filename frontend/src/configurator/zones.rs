@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! Zone shapes shared by the zone widgets and the Zones page: v1's
 //! `TrainingZoneConfig` and `NoFlyZoneConfig`, plus the lookups that turn
 //! an airspace or a military training route into boundary rings.

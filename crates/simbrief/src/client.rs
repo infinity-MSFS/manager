@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! Client for the public SimBrief fetcher (`/api/xml.fetcher.php`).
 
 use std::time::Duration;

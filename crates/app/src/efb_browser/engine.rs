@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! Finding and launching the rendering engine: any installed Chromium, run
 //! headless and driven over the DevTools protocol.
 //!

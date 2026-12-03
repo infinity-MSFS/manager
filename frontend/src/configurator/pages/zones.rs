@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! Zones page (v3 `ZonesPage.tsx`): `ZONES.training_zones` (airspace and
 //! MTR corridors) and `ZONES.no_fly_zones` (circles) in two tabs over one
 //! shared map. Right-click the map for nearby airspace and MTRs; arm

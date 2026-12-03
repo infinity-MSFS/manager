@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! What the crew or a developer can tune, persisted as
 //! `<appdata>/flir/settings.json` (the same file and field names as v3).
 

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! Rechecks what the account owns without signing out and in.
 //!
 //! Ownership and channel grants are claims on the access token (`permissions`

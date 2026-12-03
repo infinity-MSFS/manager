@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! enum (v3 `EnumWidget`). Options keep their JSON type: a numeric option
 //! writes a number back, not its string form.
 

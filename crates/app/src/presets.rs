@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! Keeps installed packages' preset visibility in step with the account:
 //! at startup, whenever the session changes, and after each install.
 //!
@@ -31,8 +34,9 @@ pub(crate) struct PresetGate {
 /// whoever is now signed in (or for nobody).
 ///
 /// Every session change goes through here. A build that restores a saved
-/// session at startup (`PkceIdentity::restore`) must call this afterwards,
-/// or the restored account's presets apply only at the next trigger.
+/// session after startup (`PkceIdentity::restore_when_reachable`) must call
+/// this afterwards, or the UI stays signed out and the restored account's
+/// presets apply only at the next trigger.
 pub fn session_changed(app: &tauri::AppHandle, state: &SessionState) {
     emit::<SessionChanged>(app, state);
     let app = app.clone();

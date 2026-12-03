@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! Who wants the FLIR, and when the DLLs should leave the sim.
 //!
 //! Every HUD gauge reports under its own `source` about 15 times a second

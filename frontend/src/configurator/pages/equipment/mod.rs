@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! Equipment page (v3 `EquipmentPage.tsx`), reached from the product's
 //! library entry (Configure). Two modes over one set of cards:
 //!

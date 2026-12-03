@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 use infinity_ui::BackgroundGradientAnimation;
 use infinity_ui::prelude::*;
 use leptos_router::components::{Route, Router, Routes};

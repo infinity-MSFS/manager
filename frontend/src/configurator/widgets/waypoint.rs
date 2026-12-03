@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! waypointPick (v3 `WaypointPickWidget`): search the navigation database
 //! and store `{ ident, lat, lon }`, the flight-plan waypoint shape.
 

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! Navigraph account linking (device flow) and navdata downloads.
 //!
 //! [`Navigraph`] owns the link: it runs the OAuth device flow, keeps a live

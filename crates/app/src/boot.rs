@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! Startup work ported from v3's `main`: support diagnostics, the
 //! supervisor path hint, starting hidden after a supervisor launch, the
 //! link server for in-sim panels, the one-time v1 import, and listing

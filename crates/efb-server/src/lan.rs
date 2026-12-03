@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! The URLs a tablet on the same network can open.
 //!
 //! Ordered by how likely they are to work: the interface carrying the

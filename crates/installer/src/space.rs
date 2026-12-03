@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! Free-space checks, so a full drive is reported by name and size before
 //! anything is written, rather than as `os error 112` halfway through.
 

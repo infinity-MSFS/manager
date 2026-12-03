@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 use std::fs;
 use std::path::Path;
 use std::time::UNIX_EPOCH;

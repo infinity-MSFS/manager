@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! Loopback WebSocket bridges between the manager and in-sim WASM gauges.
 //!
 //! Each catalog [`BridgeSpec`] becomes one `infinity-bridge-host` server

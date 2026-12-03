@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! Small databases with the columns the queries read, built per test.
 
 use std::path::PathBuf;

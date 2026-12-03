@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! Navdata packages (`GET /v1/navdata/packages`), the `cycle.json` that
 //! records what is installed, and AIRAC arithmetic.
 

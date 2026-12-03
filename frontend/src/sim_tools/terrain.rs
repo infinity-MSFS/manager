@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! The custom terrain radar's database: what is on disk, and the download.
 //! Shown as a Settings section, and on the configurator of any product that
 //! talks to the terrain bridge while the database is missing.

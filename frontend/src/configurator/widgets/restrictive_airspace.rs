@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! restrictiveAirspacePick (v3 `RestrictiveAirspacePickWidget`): search
 //! airspace by name and store it as one training zone, every ring of its
 //! boundary expanded.

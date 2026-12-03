@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! Building changed files beside the install, chunk by chunk.
 //!
 //! Every file that needs work is assembled at full size under the job's

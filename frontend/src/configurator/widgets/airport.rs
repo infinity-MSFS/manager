@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! airportPick (v3 `AirportPickWidget`): an ICAO checked against the
 //! product's navigation database, with suggestions while typing. Blank is
 //! allowed and means unset.

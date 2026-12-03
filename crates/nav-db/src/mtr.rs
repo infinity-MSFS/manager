@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Infinity Simulations LLC.
+// SPDX-License-Identifier: MIT
+
 //! Queries against the bundled FAA Military Training Route database
 //! (`faa_mtr.sqlite`, built by the T-38 repo's `mtr_importer` from the FAA
 //! AIS MTRSegment feature service).
