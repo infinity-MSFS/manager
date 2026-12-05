@@ -31,6 +31,7 @@ mod tests;
 pub use account::Navigraph;
 pub use client::{
     AppCredentials, DeviceAuth, Endpoints, NavTokens, NavigraphClient, Pkce, Poll, SCOPES,
+    SCOPES_WITHOUT_TILES,
     TileCookies, parse_tile_cookies, token_scopes, token_subscriptions,
 };
 pub use error::{NavigraphError, Result};

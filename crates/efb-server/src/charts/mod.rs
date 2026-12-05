@@ -1,14 +1,15 @@
 // Copyright (c) 2026 Infinity Simulations LLC.
 // SPDX-License-Identifier: MIT
 
-//! Airport charts: one model for every chart source, and the sim-session
-//! lease that gates all of them.
+//! Airport and enroute charts: one model for every chart source, and the
+//! sim-session lease that gates all of them.
 //!
 //! A [`ChartProvider`] is one source (Navigraph, a freeware service): it
-//! lists an airport's charts as [`ChartEntry`]s and fetches their images.
-//! Providers know nothing about the EFB, the lease or caching; the
-//! [`hub`](self::hub) owns those, so every source gets the same rules and a
-//! new one cannot forget them.
+//! lists an airport's charts as [`ChartEntry`]s and fetches their images,
+//! and, if it has any, serves enroute charts as web-mercator map tiles
+//! ([`EnrouteSet`], [`ChartProvider::tile`]). Providers know nothing about
+//! the EFB, the lease or caching; the [`hub`](self::hub) owns those, so
+//! every source gets the same rules and a new one cannot forget them.
 //!
 //! **Charts exist only inside a running aircraft.** Navigraph licenses charts
 //! to an addon for use *in the simulator*; the manager must never turn into
@@ -36,6 +37,9 @@ pub mod codes {
     pub const BAD_ICAO: &str = "bad_icao";
     /// An image key that is in no index the source returned for the airport.
     pub const UNKNOWN_IMAGE: &str = "unknown_image";
+    /// An enroute tile address outside its zoom, or past the source's
+    /// deepest one.
+    pub const BAD_TILE: &str = "bad_tile";
     /// Transient: the hub retries these once.
     pub const NETWORK: &str = "network";
     pub const RATE_LIMITED: &str = "rate_limited";
@@ -208,6 +212,69 @@ pub struct ChartImage {
     pub content_type: &'static str,
 }
 
+/// One enroute tile set (`ifr.hi`), as the EFB lists it. The id is one URL
+/// path segment of the tile route and is [`valid_key`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct EnrouteLayer {
+    pub id: String,
+    pub name: String,
+}
+
+/// The enroute charts a source serves: web-mercator (slippy-map) tiles,
+/// 256 px, one set per layer, each in a day and a night [`TileTheme`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct EnrouteSet {
+    /// In the order the EFB offers them, the default first.
+    pub layers: Vec<EnrouteLayer>,
+    /// The deepest zoom the source has tiles for; 0 is the whole world in
+    /// one tile.
+    pub max_zoom: u8,
+}
+
+impl EnrouteSet {
+    pub fn has_layer(&self, id: &str) -> bool {
+        self.layers.iter().any(|l| l.id == id)
+    }
+}
+
+/// Every enroute layer is drawn twice, for a white page and a dark one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum TileTheme {
+    Day,
+    Night,
+}
+
+impl TileTheme {
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "day" => Some(Self::Day),
+            "night" => Some(Self::Night),
+            _ => None,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Day => "day",
+            Self::Night => "night",
+        }
+    }
+}
+
+/// The deepest zoom a tile address may name: past 31 a side no longer fits
+/// in a `u32`.
+const MAX_TILE_ZOOM_BITS: u8 = 31;
+
+/// `true` if `(x, y)` names a tile at zoom `z`, which is at most `max_zoom`.
+/// A web-mercator zoom `z` is `2^z` tiles a side.
+pub fn valid_tile(z: u8, x: u32, y: u32, max_zoom: u8) -> bool {
+    if z > max_zoom || z > MAX_TILE_ZOOM_BITS {
+        return false;
+    }
+    let side = 1u32 << z;
+    x < side && y < side
+}
+
 /// One chart source. Implementations do the network work only: the hub
 /// validates arguments, enforces the lease, caches and retries.
 #[async_trait]
@@ -222,6 +289,37 @@ pub trait ChartProvider: Send + Sync {
 
     /// One image named by a key from [`Self::index`] for the same airport.
     async fn image(&self, icao: &str, key: &str) -> Result<ChartImage, ProviderError>;
+
+    /// The enroute charts this source serves, or `None` for none.
+    fn enroute(&self) -> Option<EnrouteSet> {
+        None
+    }
+
+    /// Whether [`Self::tile`] can answer now. A source can be ready for
+    /// airport charts and not for enroute ones (an account link made
+    /// before it asked for tiles).
+    async fn enroute_status(&self) -> SourceState {
+        SourceState::Unavailable {
+            message: "This chart source has no enroute charts.".into(),
+        }
+    }
+
+    /// One enroute tile. `layer` is in [`Self::enroute`]'s list and the
+    /// address is [`valid_tile`] there; the hub has checked both. A tile
+    /// the source has nothing for is [`codes::UNKNOWN_IMAGE`].
+    async fn tile(
+        &self,
+        _layer: &str,
+        _theme: TileTheme,
+        _z: u8,
+        _x: u32,
+        _y: u32,
+    ) -> Result<ChartImage, ProviderError> {
+        Err(ProviderError::new(
+            codes::UNKNOWN_IMAGE,
+            "this chart source has no enroute charts",
+        ))
+    }
 }
 
 /// Upper-cased 3 to 5 ASCII letters or digits, or `None`. Every ICAO goes
@@ -264,6 +362,20 @@ mod tests {
         for bad in ["", ".png", "../x", "a/b", "a?b", "a b", &"x".repeat(161)] {
             assert!(!valid_key(bad), "{bad}");
         }
+    }
+
+    #[test]
+    fn tile_addresses_are_bounded_by_their_zoom() {
+        assert!(valid_tile(0, 0, 0, 18));
+        assert!(!valid_tile(0, 1, 0, 18), "zoom 0 is one tile");
+        assert!(valid_tile(3, 7, 7, 18));
+        assert!(!valid_tile(3, 8, 0, 18));
+        assert!(!valid_tile(3, 0, 8, 18));
+        assert!(!valid_tile(13, 0, 0, 12), "past the source's deepest zoom");
+        assert!(!valid_tile(40, 0, 0, 255), "a side that no u32 holds");
+        assert_eq!(TileTheme::parse("night"), Some(TileTheme::Night));
+        assert_eq!(TileTheme::parse("Night"), None);
+        assert_eq!(TileTheme::Day.as_str(), "day");
     }
 
     #[test]

@@ -467,6 +467,10 @@ fn router(ctx: Ctx) -> Router {
         .route("/efb/nav/tile/{layer}/{z}/{x}/{y}", get(http::nav_tile))
         .route("/efb/nav/chart/{icao}/{file}", get(http::nav_chart))
         .route("/efb/charts/{source}/{icao}/{key}", get(http::chart_image))
+        .route(
+            "/efb/enroute/{source}/{layer}/{theme}/{z}/{x}/{y}",
+            get(http::enroute_tile),
+        )
         .route("/efb/browser/{session}/frame.jpg", get(http::browser_frame))
         .fallback(spa::serve)
         .with_state(ctx)

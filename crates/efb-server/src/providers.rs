@@ -54,8 +54,72 @@ pub struct DocMeta {
     pub category: String,
 }
 
-/// Documents for the Docs tab (`doc.list`, `doc.open`,
-/// `/efb/doc/{id}/page/{n}`).
+/// Where a [`DocLink`] goes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LinkTarget {
+    /// A page of the same document, 1-based like the page route.
+    Page(usize),
+    /// An `http` or `https` address.
+    Url(String),
+}
+
+/// One link on a page. The box is in fractions of the page image from its
+/// top left, so it holds at whatever size the client draws the page.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct DocLink {
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+    #[serde(flatten)]
+    pub target: LinkTarget,
+}
+
+/// One line of a document's own table of contents, in reading order.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct OutlineEntry {
+    pub title: String,
+    /// 0 for a top-level entry; a child directly follows its parent.
+    pub depth: usize,
+    /// 1-based. `None` for a heading that goes nowhere itself.
+    pub page: Option<usize>,
+}
+
+/// One place a document's text matches a search, with the words round it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct DocHit {
+    /// 1-based.
+    pub page: usize,
+    /// Which of the page's matches it is, from 0: its place in
+    /// [`DocProvider::marks`].
+    pub nth: usize,
+    pub before: String,
+    pub text: String,
+    pub after: String,
+}
+
+/// Part of what a search found.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct DocHits {
+    /// Every match in the document, not only those in `hits`.
+    pub total: usize,
+    /// `false` for a document with no text at all: pages that are pictures.
+    pub searchable: bool,
+    pub hits: Vec<DocHit>,
+}
+
+/// A box on a page, in fractions of the page image from its top left.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct DocBox {
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+}
+
+/// Documents for the Docs tab (`doc.list`, `doc.open`, `doc.links`,
+/// `doc.outline`, `doc.search`, `doc.marks`, `/efb/doc/{id}/page/{n}`).
 #[async_trait]
 pub trait DocProvider: Send + Sync {
     async fn list(&self) -> Result<Vec<DocMeta>, ProviderError>;
@@ -69,6 +133,38 @@ pub trait DocProvider: Send + Sync {
     /// PDF opens instantly and only viewed pages cost anything. JPEG because
     /// the in-sim browser cannot decode WebP.
     async fn page(&self, id: &str, page: usize) -> Result<PathBuf, ProviderError>;
+
+    /// The links on 0-based `page`.
+    async fn links(&self, _id: &str, _page: usize) -> Result<Vec<DocLink>, ProviderError> {
+        Ok(Vec::new())
+    }
+
+    /// The document's table of contents; empty when it has none.
+    async fn outline(&self, _id: &str) -> Result<Vec<OutlineEntry>, ProviderError> {
+        Ok(Vec::new())
+    }
+
+    /// The matches for `query` in page order, starting at match `from`. As
+    /// many as the provider gives at a time; the client asks on.
+    async fn search(
+        &self,
+        _id: &str,
+        _query: &str,
+        _from: usize,
+    ) -> Result<DocHits, ProviderError> {
+        Ok(DocHits::default())
+    }
+
+    /// Where the matches for `query` are on 0-based `page`, each a box a
+    /// line.
+    async fn marks(
+        &self,
+        _id: &str,
+        _page: usize,
+        _query: &str,
+    ) -> Result<Vec<Vec<DocBox>>, ProviderError> {
+        Ok(Vec::new())
+    }
 }
 
 /// SimBrief flight plans (`fpl.status`, `fpl.fetch`, `fpl.setPilotId`).

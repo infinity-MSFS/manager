@@ -18,8 +18,16 @@ use crate::navdata::NavdataPackage;
 use crate::secret::Secret;
 
 /// Scopes requested at link time. `fmsdata` is what the navdata packages
-/// endpoint needs; links made without it get 403s there.
-pub const SCOPES: &str = "openid offline_access charts fmsdata";
+/// endpoint needs; links made without it get 403s there. `tiles` is what the
+/// identity server needs before it issues the CloudFront cookies that open
+/// the enroute tile server (developers.navigraph.com, "Enroute Charts");
+/// links made without it have airport charts and no enroute ones.
+pub const SCOPES: &str = "openid offline_access charts fmsdata tiles";
+
+/// Asked for instead when the identity server refuses [`SCOPES`] as
+/// `invalid_scope` (an app client not cleared for tiles): a link without
+/// enroute charts beats no link at all.
+pub const SCOPES_WITHOUT_TILES: &str = "openid offline_access charts fmsdata";
 
 const TIMEOUT: Duration = Duration::from_secs(20);
 const USER_AGENT: &str = concat!("infinity-manager/", env!("CARGO_PKG_VERSION"));
@@ -148,6 +156,8 @@ pub enum Poll {
     SlowDown,
     Denied,
     Expired,
+    /// The identity server will not grant the scopes asked for.
+    InvalidScope,
     Ready(Box<NavTokens>),
 }
 
@@ -213,11 +223,14 @@ impl NavigraphClient {
         Ok(resp.json::<DeviceAuth>().await?)
     }
 
+    /// One poll, asking for `scope` ([`SCOPES`], or
+    /// [`SCOPES_WITHOUT_TILES`] once that was refused).
     pub async fn poll_device_token(
         &self,
         creds: &AppCredentials,
         pkce: &Pkce,
         device_code: &Secret,
+        scope: &str,
     ) -> Result<Poll> {
         let url = endpoint(&self.endpoints.identity, &["connect", "token"])?;
         let resp = self
@@ -229,7 +242,7 @@ impl NavigraphClient {
                 ("code_verifier", pkce.verifier.expose()),
                 ("client_id", creds.client_id.as_str()),
                 ("client_secret", creds.client_secret.expose()),
-                ("scope", SCOPES),
+                ("scope", scope),
             ])
             .send()
             .await?;
@@ -244,6 +257,7 @@ impl NavigraphClient {
                 "slow_down" => Ok(Poll::SlowDown),
                 "access_denied" => Ok(Poll::Denied),
                 "expired_token" => Ok(Poll::Expired),
+                "invalid_scope" => Ok(Poll::InvalidScope),
                 _ => Err(NavigraphError::Api { status: 400, body }),
             };
         }
@@ -377,8 +391,10 @@ impl NavigraphClient {
             .await?;
         match resp.status().as_u16() {
             200 => Ok(resp.bytes().await?.to_vec()),
-            401 => Err(NavigraphError::Unauthorized),
-            403 => Err(NavigraphError::NoSubscription),
+            // CloudFront's answer to cookies that are missing, lapsed or
+            // not signed for tiles. Not retried with a refresh: a link
+            // without tile rights would refresh once per tile.
+            401 | 403 => Err(NavigraphError::NoTileAccess),
             404 => Err(NavigraphError::Api {
                 status: 404,
                 body: "tile not found".into(),

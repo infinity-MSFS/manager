@@ -15,7 +15,7 @@ use tracing::{debug, warn};
 
 use crate::charts::hub::ChartsHub;
 use crate::protocol::ClientId;
-use crate::providers::{MAX_VIEWPORT, MIN_VIEWPORT, ProviderError};
+use crate::providers::{DocHits, MAX_VIEWPORT, MIN_VIEWPORT, ProviderError};
 use crate::server::Ctx;
 
 const DEFAULT_VIEWPORT: u32 = 800;
@@ -66,6 +66,92 @@ pub(crate) fn handle(ctx: &Ctx, client: ClientId, loopback: bool, name: String, 
                     }
                 };
                 state.forward_cmd("doc.status", status, None);
+            });
+        }
+        // A page without readable links still shows, so a failure answers
+        // "none" rather than leaving the client waiting.
+        "doc.links" => {
+            let docs = provider!(docs);
+            let (Some(id), Some(page)) = (str_field(&data, "id"), page_field(&data)) else {
+                return;
+            };
+            ctx.spawn(async move {
+                let links = docs.links(&id, page - 1).await.unwrap_or_else(|e| {
+                    debug!(id, page, error = %e, "efb-server: doc.links failed");
+                    Vec::new()
+                });
+                state.forward_cmd(
+                    "doc.pageLinks",
+                    json!({ "id": id, "page": page, "links": links }),
+                    None,
+                );
+            });
+        }
+        "doc.outline" => {
+            let docs = provider!(docs);
+            let Some(id) = str_field(&data, "id") else {
+                return;
+            };
+            ctx.spawn(async move {
+                let entries = docs.outline(&id).await.unwrap_or_else(|e| {
+                    debug!(id, error = %e, "efb-server: doc.outline failed");
+                    Vec::new()
+                });
+                state.forward_cmd(
+                    "doc.contents",
+                    json!({ "id": id, "entries": entries }),
+                    None,
+                );
+            });
+        }
+        "doc.search" => {
+            let docs = provider!(docs);
+            let (Some(id), Some(query)) = (str_field(&data, "id"), str_field(&data, "query"))
+            else {
+                return;
+            };
+            let from = data
+                .get("from")
+                .and_then(Value::as_u64)
+                .and_then(|n| usize::try_from(n).ok())
+                .unwrap_or(0);
+            ctx.spawn(async move {
+                let reply = match docs.search(&id, &query, from).await {
+                    Ok(DocHits {
+                        total,
+                        searchable,
+                        hits,
+                    }) => json!({
+                        "id": id, "query": query, "from": from,
+                        "total": total, "searchable": searchable, "hits": hits,
+                    }),
+                    Err(e) => {
+                        warn!(id, error = %e, "efb-server: doc.search failed");
+                        json!({ "id": id, "query": query, "from": from, "error": true })
+                    }
+                };
+                state.forward_cmd("doc.results", reply, None);
+            });
+        }
+        "doc.marks" => {
+            let docs = provider!(docs);
+            let (Some(id), Some(page), Some(query)) = (
+                str_field(&data, "id"),
+                page_field(&data),
+                str_field(&data, "query"),
+            ) else {
+                return;
+            };
+            ctx.spawn(async move {
+                let marks = docs.marks(&id, page - 1, &query).await.unwrap_or_else(|e| {
+                    debug!(id, page, error = %e, "efb-server: doc.marks failed");
+                    Vec::new()
+                });
+                state.forward_cmd(
+                    "doc.pageMarks",
+                    json!({ "id": id, "page": page, "query": query, "marks": marks }),
+                    None,
+                );
             });
         }
         "fpl.status" => {
@@ -289,6 +375,14 @@ fn str_field(data: &Value, key: &str) -> Option<String> {
     data.get(key)
         .and_then(Value::as_str)
         .map(|s| s.trim().to_owned())
+}
+
+/// A 1-based page number, as on the page route.
+fn page_field(data: &Value) -> Option<usize> {
+    data.get("page")
+        .and_then(Value::as_u64)
+        .and_then(|n| usize::try_from(n).ok())
+        .filter(|n| *n > 0)
 }
 
 fn one(key: &str, value: Value) -> Map<String, Value> {

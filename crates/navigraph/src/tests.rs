@@ -126,6 +126,71 @@ async fn device_flow_links_persists_and_unlinks() {
 }
 
 #[tokio::test]
+async fn a_refused_tiles_scope_links_without_enroute_charts() {
+    let server = TestServer::start(|req: &Request| match req.path() {
+        "/connect/deviceauthorization" => device_auth(),
+        "/connect/token" if req.form().get("scope").is_some_and(|s| s.contains("tiles")) => {
+            oauth_error("invalid_scope")
+        }
+        "/connect/token" => Response::json(
+            200,
+            serde_json::json!({
+                "access_token": "access-1",
+                "expires_in": 3600,
+                "refresh_token": "refresh-1",
+                "token_type": "Bearer"
+            }),
+        ),
+        _ => Response::bytes(404, ""),
+    })
+    .await;
+    let nav = navigraph(&server, Arc::new(MemoryTokenStore::default()));
+    nav.link_start().await.unwrap();
+    assert_eq!(nav.link_poll().await.unwrap(), LinkPoll::Linked);
+
+    let scopes: Vec<String> = server
+        .requests()
+        .iter()
+        .filter(|r| r.path() == "/connect/token")
+        .map(|r| r.form()["scope"].clone())
+        .collect();
+    assert_eq!(scopes, [SCOPES, SCOPES_WITHOUT_TILES]);
+
+    // No cookies came with the token: airport charts yes, enroute no, and
+    // the tile server is never asked.
+    assert!(!nav.has_tile_access().await.unwrap());
+    assert!(matches!(
+        nav.tile_bytes("ifr.hi.day", 3, 1, 2).await.unwrap_err(),
+        NavigraphError::NoTileAccess
+    ));
+    assert!(
+        server
+            .requests()
+            .iter()
+            .all(|r| !r.path().starts_with("/styles"))
+    );
+}
+
+#[tokio::test]
+async fn the_tile_server_refusing_cookies_is_no_tile_access() {
+    let server = TestServer::start(|req: &Request| match req.path() {
+        "/connect/token" => tokens_response("access-1", "refresh-2"),
+        "/styles/ifr.hi.day/3/1/2.png" => Response::bytes(200, "png"),
+        _ => Response::bytes(403, ""),
+    })
+    .await;
+    let store = Arc::new(MemoryTokenStore::default());
+    store.save(&Secret::new("refresh-1")).await.unwrap();
+    let nav = navigraph(&server, store);
+    assert!(nav.has_tile_access().await.unwrap());
+    assert_eq!(nav.tile_bytes("ifr.hi.day", 3, 1, 2).await.unwrap(), b"png");
+    assert!(matches!(
+        nav.tile_bytes("ifr.hi.day", 3, 1, 3).await.unwrap_err(),
+        NavigraphError::NoTileAccess
+    ));
+}
+
+#[tokio::test]
 async fn denied_and_expired_end_the_attempt() {
     let polls = Arc::new(AtomicUsize::new(0));
     let counter = polls.clone();

@@ -22,6 +22,13 @@ pub enum NavigraphError {
     )]
     NoSubscription,
 
+    /// The link carries no enroute-tile cookies, or the tile server refused
+    /// them: a link made before the manager asked for the `tiles` scope.
+    #[error(
+        "This Navigraph link does not include enroute charts. Re-link your account in Settings."
+    )]
+    NoTileAccess,
+
     /// Navigraph rejected the access token itself (HTTP 401). The account
     /// retries once with a refreshed token before reporting it.
     #[error("Navigraph rejected the session token. Re-link your account in Settings.")]
@@ -77,6 +84,7 @@ impl NavigraphError {
             Self::NotLinked => "not_linked",
             Self::RelinkRequired => "relink_required",
             Self::NoSubscription => "no_subscription",
+            Self::NoTileAccess => "no_tile_access",
             Self::Unauthorized => "unauthorized",
             Self::LinkNotStarted => "link_not_started",
             Self::Credentials(_) => "credentials",
@@ -102,7 +110,9 @@ impl From<NavigraphError> for IpcError {
         let code = match &e {
             NavigraphError::NotLinked => IpcErrorCode::AuthRequired,
             NavigraphError::RelinkRequired => IpcErrorCode::AuthExpired,
-            NavigraphError::NoSubscription => IpcErrorCode::AuthForbidden,
+            NavigraphError::NoSubscription | NavigraphError::NoTileAccess => {
+                IpcErrorCode::AuthForbidden
+            }
             NavigraphError::Unauthorized => IpcErrorCode::AuthExpired,
             NavigraphError::LinkNotStarted => IpcErrorCode::ValidationFailed,
             // The seam implementations pick the code (e.g. auth_required

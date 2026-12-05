@@ -11,7 +11,8 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use infinity_bridge::BridgeManager;
 use infinity_efb_server::charts::{
-    ChartEntry, ChartImage, ChartProvider, ChartSource, SourceState, codes,
+    ChartEntry, ChartImage, ChartProvider, ChartSource, EnrouteLayer, EnrouteSet, SourceState,
+    TileTheme, codes,
 };
 use infinity_efb_server::sources::{AviationWeather, FileCtlStore, PublicTiles, navigraph_entries};
 use infinity_efb_server::{
@@ -308,6 +309,22 @@ struct NavigraphCharts(tauri::AppHandle);
 /// What the EFB credits under every Navigraph chart.
 const NAVIGRAPH_ATTRIBUTION: &str = "Charts \u{a9} Navigraph. Not for real-world navigation.";
 
+/// Navigraph's enroute tile sets (developers.navigraph.com, "Enroute
+/// Charts"), `(id, name)`: the tile server's layer is `{id}.{day|night}`.
+/// High airways first, as an airliner's chart.
+const NAVIGRAPH_ENROUTE: [(&str, &str); 4] = [
+    ("ifr.hi", "IFR High"),
+    ("ifr.lo", "IFR Low"),
+    ("vfr", "VFR"),
+    ("world", "World"),
+];
+/// "18 being the deepest zoom level" (the same page).
+const NAVIGRAPH_ENROUTE_MAX_ZOOM: u8 = 18;
+
+/// What the EFB says when the link has airport charts and no enroute ones.
+const NAVIGRAPH_RELINK_FOR_ENROUTE: &str = "Enroute charts need a new Navigraph link. Link the \
+     account again in Infinity Manager, under Settings > Integrations.";
+
 fn nav_error(e: infinity_navigraph::NavigraphError) -> ProviderError {
     use infinity_navigraph::NavigraphError as E;
     let code = match &e {
@@ -384,6 +401,57 @@ impl ChartProvider for NavigraphCharts {
         let bytes = self
             .account()?
             .chart_bytes(icao, key)
+            .await
+            .map_err(nav_error)?;
+        Ok(ChartImage {
+            content_type: sniff_image(&bytes),
+            bytes,
+        })
+    }
+
+    fn enroute(&self) -> Option<EnrouteSet> {
+        Some(EnrouteSet {
+            layers: NAVIGRAPH_ENROUTE
+                .iter()
+                .map(|(id, name)| EnrouteLayer {
+                    id: (*id).into(),
+                    name: (*name).into(),
+                })
+                .collect(),
+            max_zoom: NAVIGRAPH_ENROUTE_MAX_ZOOM,
+        })
+    }
+
+    async fn enroute_status(&self) -> SourceState {
+        let state = self.status().await;
+        if state != SourceState::Ready {
+            return state;
+        }
+        match self.account() {
+            Ok(account) => match account.has_tile_access().await {
+                Ok(true) => SourceState::Ready,
+                Ok(false) => SourceState::Unavailable {
+                    message: NAVIGRAPH_RELINK_FOR_ENROUTE.into(),
+                },
+                Err(e) => SourceState::Unavailable {
+                    message: e.to_string(),
+                },
+            },
+            Err(e) => SourceState::Unavailable { message: e.message },
+        }
+    }
+
+    async fn tile(
+        &self,
+        layer: &str,
+        theme: TileTheme,
+        z: u8,
+        x: u32,
+        y: u32,
+    ) -> Result<ChartImage, ProviderError> {
+        let bytes = self
+            .account()?
+            .tile_bytes(&format!("{layer}.{}", theme.as_str()), z, x, y)
             .await
             .map_err(nav_error)?;
         Ok(ChartImage {

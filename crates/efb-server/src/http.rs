@@ -164,17 +164,7 @@ pub(crate) async fn chart_image(
 
 async fn serve_chart(ctx: &Ctx, source: &str, icao: &str, key: &str) -> Response {
     match ctx.charts.image(source, icao, key).await {
-        // Licensed imagery: nothing downstream keeps a copy.
-        Ok(img) => (
-            [
-                (header::CONTENT_TYPE, img.content_type),
-                (header::CACHE_CONTROL, "no-store, private"),
-                (header::REFERRER_POLICY, "no-referrer"),
-                (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
-            ],
-            img.bytes.clone(),
-        )
-            .into_response(),
+        Ok(img) => licensed(&img),
         Err(e) => {
             debug!(
                 source,
@@ -183,16 +173,70 @@ async fn serve_chart(ctx: &Ctx, source: &str, icao: &str, key: &str) -> Response
                 code = e.code,
                 "efb-server: chart refused"
             );
-            let status = match e.code.as_str() {
-                codes::LOCKED => StatusCode::FORBIDDEN,
-                codes::UNKNOWN_SOURCE | codes::UNKNOWN_IMAGE => StatusCode::NOT_FOUND,
-                codes::BAD_ICAO => StatusCode::BAD_REQUEST,
-                codes::RATE_LIMITED => StatusCode::TOO_MANY_REQUESTS,
-                _ => StatusCode::BAD_GATEWAY,
-            };
-            (status, Json(e.to_json())).into_response()
+            refused(&e)
         }
     }
+}
+
+/// `/efb/enroute/{source}/{layer}/{theme}/{z}/{x}/{y}`: one enroute chart
+/// tile, under the same lease and the same rules as a chart sheet.
+pub(crate) async fn enroute_tile(
+    State(ctx): State<Ctx>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    Query(params): Query<TokenParam>,
+    Path((source, layer, theme, z, x, y)): Path<(String, String, String, String, String, String)>,
+) -> Response {
+    if ctx.authorize(peer, params.token.as_deref()).await.is_none() {
+        return unauthorized();
+    }
+    let (Ok(z), Ok(x), Ok(y)) = (
+        z.parse::<u8>(),
+        x.parse::<u32>(),
+        strip_ext(&y).parse::<u32>(),
+    ) else {
+        return (StatusCode::BAD_REQUEST, "bad tile coords").into_response();
+    };
+    match ctx.charts.tile(&source, &layer, &theme, (z, x, y)).await {
+        Ok(img) => licensed(&img),
+        Err(e) => {
+            debug!(
+                source,
+                layer,
+                theme,
+                z,
+                x,
+                y,
+                code = e.code,
+                "efb-server: enroute tile refused"
+            );
+            refused(&e)
+        }
+    }
+}
+
+/// Licensed imagery: nothing downstream keeps a copy.
+fn licensed(img: &crate::charts::ChartImage) -> Response {
+    (
+        [
+            (header::CONTENT_TYPE, img.content_type),
+            (header::CACHE_CONTROL, "no-store, private"),
+            (header::REFERRER_POLICY, "no-referrer"),
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+        ],
+        img.bytes.clone(),
+    )
+        .into_response()
+}
+
+fn refused(e: &crate::providers::ProviderError) -> Response {
+    let status = match e.code.as_str() {
+        codes::LOCKED => StatusCode::FORBIDDEN,
+        codes::UNKNOWN_SOURCE | codes::UNKNOWN_IMAGE => StatusCode::NOT_FOUND,
+        codes::BAD_ICAO | codes::BAD_TILE => StatusCode::BAD_REQUEST,
+        codes::RATE_LIMITED => StatusCode::TOO_MANY_REQUESTS,
+        _ => StatusCode::BAD_GATEWAY,
+    };
+    (status, Json(e.to_json())).into_response()
 }
 
 #[derive(Deserialize)]

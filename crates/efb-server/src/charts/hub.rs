@@ -5,7 +5,8 @@
 //!
 //! Caches are memory-only and are dropped the moment the lease locks
 //! ([`ChartsHub::purge`]), so no chart outlives the session that fetched it
-//! and nothing licensed is ever written to disk.
+//! and nothing licensed is ever written to disk. Enroute tiles are charts
+//! too, and go through the same door.
 
 use std::collections::{HashMap, VecDeque};
 use std::future::Future;
@@ -17,7 +18,10 @@ use tokio::sync::Mutex;
 use tracing::debug;
 
 use super::lease::{Access, Lease, PANEL_LEASE};
-use super::{ChartEntry, ChartImage, ChartProvider, SimPresence, codes, normalize_icao, valid_key};
+use super::{
+    ChartEntry, ChartImage, ChartProvider, SimPresence, TileTheme, codes, normalize_icao,
+    valid_key, valid_tile,
+};
 use crate::providers::ProviderError;
 
 /// An index is re-fetched after this; AIRAC changes every 28 days, but a
@@ -28,6 +32,13 @@ const INDEX_CAP: usize = 64;
 /// (both ends, several approaches) without growing without bound.
 const IMAGE_BUDGET_BYTES: usize = 96 * 1024 * 1024;
 const IMAGE_MAX_BYTES: usize = 24 * 1024 * 1024;
+/// A 256 px enroute tile is 10 to 80 kB; this holds several screens of
+/// panning at two or three zooms, apart from the sheets so a long pan never
+/// evicts the approach open beside it.
+const TILE_BUDGET_BYTES: usize = 32 * 1024 * 1024;
+/// Tiles share the image cache's key space under this airport slot, which
+/// no ICAO can name ([`normalize_icao`] admits letters and digits only).
+const TILE_SLOT: &str = "~enroute";
 /// A provider call that takes longer is abandoned (and retried once if the
 /// failure is transient).
 const PROVIDER_TIMEOUT: Duration = Duration::from_secs(25);
@@ -42,14 +53,30 @@ struct CachedIndex {
     charts: Arc<Vec<ChartEntry>>,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug)]
 struct ImageCache {
     order: VecDeque<ImageKey>,
     entries: HashMap<ImageKey, Arc<ChartImage>>,
     bytes: usize,
+    budget: usize,
+}
+
+impl Default for ImageCache {
+    fn default() -> Self {
+        Self::with_budget(IMAGE_BUDGET_BYTES)
+    }
 }
 
 impl ImageCache {
+    fn with_budget(budget: usize) -> Self {
+        Self {
+            order: VecDeque::new(),
+            entries: HashMap::new(),
+            bytes: 0,
+            budget,
+        }
+    }
+
     fn get(&mut self, key: &ImageKey) -> Option<Arc<ChartImage>> {
         let hit = self.entries.get(key).cloned()?;
         // Most recently used goes to the back.
@@ -70,7 +97,7 @@ impl ImageCache {
             self.bytes -= old.bytes.len();
             self.order.retain(|k| k != &key);
         }
-        while self.bytes + size > IMAGE_BUDGET_BYTES {
+        while self.bytes + size > self.budget {
             let Some(oldest) = self.order.pop_front() else {
                 break;
             };
@@ -96,6 +123,7 @@ pub(crate) struct ChartsHub {
     lease: Lease,
     indexes: Mutex<HashMap<IndexKey, CachedIndex>>,
     images: Mutex<ImageCache>,
+    tiles: Mutex<ImageCache>,
     /// One fetch per image at a time: the panel and a tablet opening the
     /// same chart share one download.
     inflight: Mutex<HashMap<ImageKey, Arc<Mutex<()>>>>,
@@ -131,6 +159,7 @@ impl ChartsHub {
             lease: Lease::new(PANEL_LEASE),
             indexes: Mutex::new(HashMap::new()),
             images: Mutex::new(ImageCache::default()),
+            tiles: Mutex::new(ImageCache::with_budget(TILE_BUDGET_BYTES)),
             inflight: Mutex::new(HashMap::new()),
             retry_delay: RETRY_DELAY,
         }
@@ -170,22 +199,31 @@ impl ChartsHub {
             .ok_or_else(|| ProviderError::new(codes::UNKNOWN_SOURCE, format!("no source {id}")))
     }
 
-    /// `{ access, sources: [{ id, name, attribution, state, message? }] }`,
-    /// sent as `charts.info`. Answered while locked too: the EFB needs the
-    /// reason, and a source's link state is not licensed content.
+    /// `{ access, sources: [{ id, name, attribution, state, message?,
+    /// enroute? }] }`, sent as `charts.info`, where `enroute` is `{ layers:
+    /// [{ id, name }], max_zoom, state, message? }` for a source that has
+    /// enroute charts. Answered while locked too: the EFB needs the reason,
+    /// and a source's link state is not licensed content.
     pub(crate) async fn info(&self) -> Value {
         let mut sources = Vec::with_capacity(self.sources.len());
         for s in &self.sources {
             let meta = s.source();
-            let state = match tokio::time::timeout(PROVIDER_TIMEOUT, s.status()).await {
-                Ok(state) => serde_json::to_value(state).unwrap_or(Value::Null),
-                Err(_) => json!({ "state": "unavailable", "message": "timed out" }),
-            };
             let mut entry = json!({
                 "id": meta.id, "name": meta.name, "attribution": meta.attribution,
             });
+            let state = timed_state(s.status()).await;
             if let (Some(obj), Some(st)) = (entry.as_object_mut(), state.as_object()) {
                 obj.extend(st.clone());
+            }
+            if let Some(set) = s.enroute() {
+                let mut enroute = serde_json::to_value(set).unwrap_or(Value::Null);
+                let state = timed_state(s.enroute_status()).await;
+                if let (Some(obj), Some(st)) = (enroute.as_object_mut(), state.as_object()) {
+                    obj.extend(st.clone());
+                }
+                if let Some(obj) = entry.as_object_mut() {
+                    obj.insert("enroute".into(), enroute);
+                }
             }
             sources.push(entry);
         }
@@ -329,6 +367,73 @@ impl ChartsHub {
         }
     }
 
+    /// One enroute tile. The layer must be one the source lists and the
+    /// address a tile at a zoom it has: the route can name nothing else.
+    pub(crate) async fn tile(
+        &self,
+        source: &str,
+        layer: &str,
+        theme: &str,
+        (z, x, y): (u8, u32, u32),
+    ) -> Result<Arc<ChartImage>, ProviderError> {
+        self.gate()?;
+        let provider = self.source(source)?.clone();
+        let unknown = |why: &str| ProviderError::new(codes::UNKNOWN_IMAGE, why);
+        let set = provider
+            .enroute()
+            .ok_or_else(|| unknown("this chart source has no enroute charts"))?;
+        if !set.has_layer(layer) {
+            return Err(unknown("no such enroute layer"));
+        }
+        let theme = TileTheme::parse(theme).ok_or_else(|| unknown("no such theme"))?;
+        if !valid_tile(z, x, y, set.max_zoom) {
+            return Err(ProviderError::new(codes::BAD_TILE, "no such tile"));
+        }
+        let key: ImageKey = (
+            source.to_owned(),
+            TILE_SLOT.to_owned(),
+            format!("{layer}/{}/{z}/{x}/{y}", theme.as_str()),
+        );
+
+        let slot = {
+            let mut inflight = self.inflight.lock().await;
+            inflight.entry(key.clone()).or_default().clone()
+        };
+        let result = {
+            let _turn = slot.lock().await;
+            self.tile_locked(&provider, &key, layer, theme, (z, x, y))
+                .await
+        };
+        {
+            let mut inflight = self.inflight.lock().await;
+            if Arc::strong_count(&slot) <= 2 {
+                inflight.remove(&key);
+            }
+        }
+        result
+    }
+
+    async fn tile_locked(
+        &self,
+        provider: &Arc<dyn ChartProvider>,
+        key: &ImageKey,
+        layer: &str,
+        theme: TileTheme,
+        (z, x, y): (u8, u32, u32),
+    ) -> Result<Arc<ChartImage>, ProviderError> {
+        if let Some(hit) = self.tiles.lock().await.get(key) {
+            return Ok(hit);
+        }
+        let image = self
+            .retrying(|| provider.tile(layer, theme, z, x, y))
+            .await?;
+        // The lease may have locked while the source was answering.
+        self.gate()?;
+        let image = Arc::new(image);
+        self.tiles.lock().await.insert(key.clone(), image.clone());
+        Ok(image)
+    }
+
     async fn retrying<T, F, Fut>(&self, mut call: F) -> Result<T, ProviderError>
     where
         F: FnMut() -> Fut,
@@ -358,6 +463,7 @@ impl ChartsHub {
     pub(crate) async fn purge(&self) {
         self.indexes.lock().await.clear();
         self.images.lock().await.clear();
+        self.tiles.lock().await.clear();
     }
 
     /// The pre-hub `nav.chartsIndex` entry shape, for EFBs (the T-38's)
@@ -380,6 +486,20 @@ impl ChartsHub {
     pub(crate) async fn cached_images(&self) -> usize {
         self.images.lock().await.entries.len()
     }
+
+    #[cfg(test)]
+    pub(crate) async fn cached_tiles(&self) -> usize {
+        self.tiles.lock().await.entries.len()
+    }
+}
+
+/// A source's state as `charts.info` carries it, `unavailable` if it takes
+/// longer than a provider call may.
+async fn timed_state(state: impl Future<Output = super::SourceState>) -> Value {
+    match tokio::time::timeout(PROVIDER_TIMEOUT, state).await {
+        Ok(state) => serde_json::to_value(state).unwrap_or(Value::Null),
+        Err(_) => json!({ "state": "unavailable", "message": "timed out" }),
+    }
 }
 
 #[cfg(test)]
@@ -390,7 +510,9 @@ mod tests {
     use async_trait::async_trait;
 
     use super::*;
-    use crate::charts::{ChartCategory, ChartSource, LockReason, SourceState};
+    use crate::charts::{
+        ChartCategory, ChartSource, EnrouteLayer, EnrouteSet, LockReason, SourceState,
+    };
 
     #[derive(Default)]
     pub(crate) struct Presence {
@@ -411,6 +533,7 @@ mod tests {
     struct Source {
         index_calls: AtomicUsize,
         image_calls: AtomicUsize,
+        tile_calls: AtomicUsize,
         fail_next: AtomicUsize,
     }
 
@@ -458,6 +581,33 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(20)).await;
             Ok(ChartImage {
                 bytes: key.as_bytes().to_vec(),
+                content_type: "image/png",
+            })
+        }
+        fn enroute(&self) -> Option<EnrouteSet> {
+            Some(EnrouteSet {
+                layers: vec![EnrouteLayer {
+                    id: "ifr.hi".into(),
+                    name: "IFR High".into(),
+                }],
+                max_zoom: 10,
+            })
+        }
+        async fn enroute_status(&self) -> SourceState {
+            SourceState::Ready
+        }
+        async fn tile(
+            &self,
+            layer: &str,
+            theme: TileTheme,
+            z: u8,
+            x: u32,
+            y: u32,
+        ) -> Result<ChartImage, ProviderError> {
+            self.tile_calls.fetch_add(1, Ordering::SeqCst);
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            Ok(ChartImage {
+                bytes: format!("{layer}.{}/{z}/{x}/{y}", theme.as_str()).into_bytes(),
                 content_type: "image/png",
             })
         }
@@ -568,6 +718,63 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn tiles_follow_the_lease_and_the_source_list() {
+        let (hub, presence, source) = hub();
+        let at = (3, 2, 5);
+        assert_eq!(
+            hub.tile("test", "ifr.hi", "day", at)
+                .await
+                .unwrap_err()
+                .code,
+            codes::LOCKED
+        );
+        go_live(&hub, &presence);
+        for (layer, theme, at, code) in [
+            ("vfr", "day", at, codes::UNKNOWN_IMAGE),
+            ("ifr.hi", "dusk", at, codes::UNKNOWN_IMAGE),
+            ("ifr.hi", "day", (3, 8, 0), codes::BAD_TILE),
+            ("ifr.hi", "day", (11, 0, 0), codes::BAD_TILE),
+        ] {
+            assert_eq!(
+                hub.tile("test", layer, theme, at).await.unwrap_err().code,
+                code,
+                "{layer} {theme} {at:?}"
+            );
+        }
+        assert_eq!(
+            hub.tile("nope", "ifr.hi", "day", at)
+                .await
+                .unwrap_err()
+                .code,
+            codes::UNKNOWN_SOURCE
+        );
+        assert_eq!(source.tile_calls.load(Ordering::SeqCst), 0);
+
+        // The panel and a tablet on the same tile share one download.
+        let (a, b) = tokio::join!(
+            hub.tile("test", "ifr.hi", "night", at),
+            hub.tile("test", "ifr.hi", "night", at)
+        );
+        assert_eq!(a.unwrap().bytes, b"ifr.hi.night/3/2/5");
+        assert_eq!(b.unwrap().bytes, b"ifr.hi.night/3/2/5");
+        assert_eq!(source.tile_calls.load(Ordering::SeqCst), 1);
+        assert_eq!(hub.cached_tiles().await, 1);
+        assert_eq!(hub.cached_images().await, 0, "tiles keep apart from sheets");
+
+        // Locked: nothing served from the cache, and the cache is gone.
+        presence.aircraft.store(false, Ordering::SeqCst);
+        assert_eq!(
+            hub.tile("test", "ifr.hi", "night", at)
+                .await
+                .unwrap_err()
+                .code,
+            codes::LOCKED
+        );
+        hub.purge().await;
+        assert_eq!(hub.cached_tiles().await, 0);
+    }
+
+    #[tokio::test]
     async fn info_reports_access_and_sources_while_locked() {
         let (hub, _, _) = hub();
         let info = hub.info().await;
@@ -576,6 +783,29 @@ mod tests {
         assert_eq!(info["sources"][0]["id"], "test");
         assert_eq!(info["sources"][0]["state"], "ready");
         assert_eq!(info["sources"][0]["attribution"], "(c) test");
+        let enroute = &info["sources"][0]["enroute"];
+        assert_eq!(enroute["layers"][0]["id"], "ifr.hi");
+        assert_eq!(enroute["layers"][0]["name"], "IFR High");
+        assert_eq!(enroute["max_zoom"], 10);
+        assert_eq!(enroute["state"], "ready");
+    }
+
+    #[test]
+    fn a_cache_keeps_to_its_own_budget() {
+        let mut cache = ImageCache::with_budget(10);
+        let img = Arc::new(ChartImage {
+            bytes: vec![0; 4],
+            content_type: "image/png",
+        });
+        let k = |s: &str| ("s".to_string(), TILE_SLOT.to_string(), s.to_string());
+        for name in ["a", "b", "c"] {
+            cache.insert(k(name), img.clone());
+        }
+        assert!(
+            cache.get(&k("a")).is_none(),
+            "12 bytes over a 10-byte budget"
+        );
+        assert_eq!(cache.bytes, 8);
     }
 
     #[test]

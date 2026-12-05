@@ -6,7 +6,10 @@
 use super::*;
 use crate::pairing::sign_pairing_token;
 use crate::protocol::PROTOCOL_VERSION;
-use crate::providers::{MAX_VIEWPORT, MIN_VIEWPORT, ProviderError, TileSource, WxProvider};
+use crate::providers::{
+    DocBox, DocHit, DocHits, DocLink, DocMeta, DocProvider, LinkTarget, MAX_VIEWPORT, MIN_VIEWPORT,
+    OutlineEntry, ProviderError, TileSource, WxProvider,
+};
 use async_trait::async_trait;
 use serde_json::{Value, json};
 use tokio_tungstenite::tungstenite::{self, protocol::frame::coding::CloseCode};
@@ -400,6 +403,202 @@ async fn image_routes_need_a_token_off_loopback_bypass() {
     assert_eq!(r.status(), 404, "no doc provider");
 }
 
+struct FakeDocs;
+
+#[async_trait]
+impl DocProvider for FakeDocs {
+    async fn list(&self) -> Result<Vec<DocMeta>, ProviderError> {
+        Ok(Vec::new())
+    }
+
+    async fn ensure(&self, _id: &str) -> Result<usize, ProviderError> {
+        Ok(3)
+    }
+
+    async fn page(&self, _id: &str, _page: usize) -> Result<std::path::PathBuf, ProviderError> {
+        Err(ProviderError::new("render", "no pages here"))
+    }
+
+    async fn links(&self, _id: &str, page: usize) -> Result<Vec<DocLink>, ProviderError> {
+        // 0-based here, 1-based on the wire.
+        if page != 1 {
+            return Err(ProviderError::new("render", "no such page"));
+        }
+        let boxed = |y, target| DocLink {
+            x: 0.25,
+            y,
+            w: 0.5,
+            h: 0.125,
+            target,
+        };
+        Ok(vec![
+            boxed(0.5, LinkTarget::Page(3)),
+            boxed(0.75, LinkTarget::Url("https://example.com/a".into())),
+        ])
+    }
+
+    async fn outline(&self, _id: &str) -> Result<Vec<OutlineEntry>, ProviderError> {
+        let entry = |title: &str, depth, page| OutlineEntry {
+            title: title.into(),
+            depth,
+            page,
+        };
+        Ok(vec![
+            entry("Engines", 0, None),
+            entry("Starting", 1, Some(2)),
+        ])
+    }
+
+    async fn search(&self, _id: &str, query: &str, from: usize) -> Result<DocHits, ProviderError> {
+        if query == "broken" {
+            return Err(ProviderError::new("render", "no text here"));
+        }
+        Ok(DocHits {
+            total: 7,
+            searchable: true,
+            hits: vec![DocHit {
+                page: 3,
+                nth: from,
+                before: "the ".into(),
+                text: query.into(),
+                after: " pump".into(),
+            }],
+        })
+    }
+
+    async fn marks(
+        &self,
+        _id: &str,
+        page: usize,
+        _query: &str,
+    ) -> Result<Vec<Vec<DocBox>>, ProviderError> {
+        if page != 2 {
+            return Err(ProviderError::new("render", "no such page"));
+        }
+        let line = |y| DocBox {
+            x: 0.25,
+            y,
+            w: 0.5,
+            h: 0.125,
+        };
+        Ok(vec![vec![line(0.5), line(0.75)], Vec::new()])
+    }
+}
+
+#[tokio::test]
+async fn doc_search_is_answered() {
+    let providers = Providers {
+        docs: Some(Arc::new(FakeDocs)),
+        ..Providers::default()
+    };
+    let (_srv, bind) = start_with(config(true, providers)).await;
+    let (mut ws, _) = connect_async(format!("ws://{bind}/ws")).await.unwrap();
+    next_json(&mut ws).await;
+
+    let mut asked = async |name: &str, data: serde_json::Value| {
+        let frame = json!({ "t": "cmd", "name": name, "data": data }).to_string();
+        send_text(&mut ws, &frame).await;
+        next_json(&mut ws).await
+    };
+
+    let reply = asked("doc.search", json!({ "id": "a", "query": " fuel " })).await;
+    assert_eq!(reply["name"], "doc.results");
+    assert_eq!(
+        reply["data"],
+        json!({
+            "id": "a", "query": "fuel", "from": 0, "total": 7, "searchable": true,
+            "hits": [{ "page": 3, "nth": 0, "before": "the ", "text": "fuel", "after": " pump" }],
+        })
+    );
+    let reply = asked(
+        "doc.search",
+        json!({ "id": "a", "query": "fuel", "from": 5 }),
+    )
+    .await;
+    assert_eq!(reply["data"]["from"], 5);
+    assert_eq!(reply["data"]["hits"][0]["nth"], 5);
+    let reply = asked("doc.search", json!({ "id": "a", "query": "broken" })).await;
+    assert_eq!(
+        reply["data"],
+        json!({ "id": "a", "query": "broken", "from": 0, "error": true })
+    );
+
+    let reply = asked(
+        "doc.marks",
+        json!({ "id": "a", "page": 3, "query": "fuel" }),
+    )
+    .await;
+    assert_eq!(reply["name"], "doc.pageMarks");
+    assert_eq!(
+        reply["data"],
+        json!({ "id": "a", "page": 3, "query": "fuel", "marks": [
+            [
+                { "x": 0.25, "y": 0.5, "w": 0.5, "h": 0.125 },
+                { "x": 0.25, "y": 0.75, "w": 0.5, "h": 0.125 },
+            ],
+            [],
+        ] })
+    );
+    let reply = asked(
+        "doc.marks",
+        json!({ "id": "a", "page": 1, "query": "fuel" }),
+    )
+    .await;
+    assert_eq!(reply["data"]["marks"], json!([]));
+}
+
+#[tokio::test]
+async fn doc_links_and_outline_are_answered() {
+    let providers = Providers {
+        docs: Some(Arc::new(FakeDocs)),
+        ..Providers::default()
+    };
+    let (_srv, bind) = start_with(config(true, providers)).await;
+    let (mut ws, _) = connect_async(format!("ws://{bind}/ws")).await.unwrap();
+    next_json(&mut ws).await;
+
+    send_text(
+        &mut ws,
+        r#"{"t":"cmd","name":"doc.links","data":{"id":"a","page":2}}"#,
+    )
+    .await;
+    let reply = next_json(&mut ws).await;
+    assert_eq!(reply["name"], "doc.pageLinks");
+    assert_eq!(
+        reply["data"],
+        json!({ "id": "a", "page": 2, "links": [
+            { "x": 0.25, "y": 0.5, "w": 0.5, "h": 0.125, "page": 3 },
+            { "x": 0.25, "y": 0.75, "w": 0.5, "h": 0.125, "url": "https://example.com/a" },
+        ] })
+    );
+
+    // Page 0 is not a page and is not answered; a page that fails has no links.
+    for page in [0, 9] {
+        send_text(
+            &mut ws,
+            &format!(r#"{{"t":"cmd","name":"doc.links","data":{{"id":"a","page":{page}}}}}"#),
+        )
+        .await;
+    }
+    let reply = next_json(&mut ws).await;
+    assert_eq!(reply["data"], json!({ "id": "a", "page": 9, "links": [] }));
+
+    send_text(
+        &mut ws,
+        r#"{"t":"cmd","name":"doc.outline","data":{"id":"a"}}"#,
+    )
+    .await;
+    let reply = next_json(&mut ws).await;
+    assert_eq!(reply["name"], "doc.contents");
+    assert_eq!(
+        reply["data"],
+        json!({ "id": "a", "entries": [
+            { "title": "Engines", "depth": 0, "page": null },
+            { "title": "Starting", "depth": 1, "page": 2 },
+        ] })
+    );
+}
+
 /// Records the calls a browser provider receives.
 #[derive(Default)]
 struct FakeBrowser {
@@ -633,7 +832,8 @@ mod charts_lease {
 
     use super::*;
     use crate::charts::{
-        ChartCategory, ChartEntry, ChartImage, ChartProvider, ChartSource, SimPresence, SourceState,
+        ChartCategory, ChartEntry, ChartImage, ChartProvider, ChartSource, EnrouteLayer,
+        EnrouteSet, SimPresence, SourceState, TileTheme,
     };
 
     #[derive(Default)]
@@ -683,6 +883,31 @@ mod charts_lease {
         async fn image(&self, _icao: &str, key: &str) -> Result<ChartImage, ProviderError> {
             Ok(ChartImage {
                 bytes: key.as_bytes().to_vec(),
+                content_type: "image/png",
+            })
+        }
+        fn enroute(&self) -> Option<EnrouteSet> {
+            Some(EnrouteSet {
+                layers: vec![EnrouteLayer {
+                    id: "ifr.lo".into(),
+                    name: "IFR Low".into(),
+                }],
+                max_zoom: 12,
+            })
+        }
+        async fn enroute_status(&self) -> SourceState {
+            SourceState::Ready
+        }
+        async fn tile(
+            &self,
+            layer: &str,
+            theme: TileTheme,
+            z: u8,
+            x: u32,
+            y: u32,
+        ) -> Result<ChartImage, ProviderError> {
+            Ok(ChartImage {
+                bytes: format!("{layer}.{}/{z}/{x}/{y}", theme.as_str()).into_bytes(),
                 content_type: "image/png",
             })
         }
@@ -775,6 +1000,53 @@ mod charts_lease {
         let access = cmd_reply(&mut panel, "charts.access").await;
         assert_eq!(access["reason"], "aircraft_not_loaded");
         assert_eq!(get(image).await.status(), 403);
+    }
+
+    #[tokio::test]
+    async fn enroute_tiles_follow_the_sim_session() {
+        let (_srv, bind, token, presence) = start().await;
+        let tile = |path: &str| format!("http://{bind}/efb/enroute/navigraph/{path}?token={token}");
+
+        let r = get(tile("ifr.lo/day/5/9/12.png")).await;
+        assert_eq!(r.status(), 403);
+        assert_eq!(r.json::<Value>().await.unwrap()["code"], "charts_locked");
+
+        let mut panel = open_ws(bind, "insim").await;
+        next_json(&mut panel).await;
+        send_text(&mut panel, r#"{"t":"cmd","name":"charts.status"}"#).await;
+        let info = cmd_reply(&mut panel, "charts.info").await;
+        assert_eq!(info["sources"][0]["enroute"]["layers"][0]["id"], "ifr.lo");
+        assert_eq!(info["sources"][0]["enroute"]["max_zoom"], 12);
+        assert_eq!(info["sources"][0]["enroute"]["state"], "ready");
+
+        presence.sim.store(true, Ordering::SeqCst);
+        presence.aircraft.store(true, Ordering::SeqCst);
+        send_text(&mut panel, r#"{"t":"cmd","name":"charts.alive"}"#).await;
+        cmd_reply(&mut panel, "charts.access").await;
+
+        let r = get(tile("ifr.lo/night/5/9/12.png")).await;
+        assert_eq!(r.status(), 200);
+        assert_eq!(r.headers()["cache-control"], "no-store, private");
+        assert_eq!(r.bytes().await.unwrap().as_ref(), b"ifr.lo.night/5/9/12");
+        for (path, status) in [
+            ("vfr/day/5/9/12.png", 404),
+            ("ifr.lo/dusk/5/9/12.png", 404),
+            ("ifr.lo/day/5/32/0.png", 400),
+            ("ifr.lo/day/13/0/0.png", 400),
+            ("ifr.lo/day/z/0/0.png", 400),
+        ] {
+            assert_eq!(get(tile(path)).await.status(), status, "{path}");
+        }
+        assert_eq!(
+            get(tile("ifr.lo/day/5/9/12.png").replace("navigraph", "other"))
+                .await
+                .status(),
+            404
+        );
+
+        presence.aircraft.store(false, Ordering::SeqCst);
+        cmd_reply(&mut panel, "charts.access").await;
+        assert_eq!(get(tile("ifr.lo/night/5/9/12.png")).await.status(), 403);
     }
 
     #[tokio::test]

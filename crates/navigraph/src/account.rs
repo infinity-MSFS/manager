@@ -8,7 +8,10 @@ use std::sync::Arc;
 
 use tokio::sync::Mutex;
 
-use crate::client::{DeviceAuth, NavigraphClient, Pkce, Poll, TileCookies, token_scopes};
+use crate::client::{
+    DeviceAuth, NavigraphClient, Pkce, Poll, SCOPES, SCOPES_WITHOUT_TILES, TileCookies,
+    token_scopes,
+};
 use crate::error::{NavigraphError, Result};
 use crate::navdata::NavdataPackage;
 use crate::secret::Secret;
@@ -20,6 +23,8 @@ use infinity_ipc::navigraph::{LinkPoll, LinkStart, NavigraphStatus};
 struct PendingLink {
     pkce: Pkce,
     auth: DeviceAuth,
+    /// [`SCOPES`] until the identity server refuses them.
+    scope: &'static str,
 }
 
 #[derive(Debug)]
@@ -66,7 +71,11 @@ impl Navigraph {
             expires_in: auth.expires_in,
             interval: auth.interval.max(1),
         };
-        *self.pending.lock().await = Some(PendingLink { pkce, auth });
+        *self.pending.lock().await = Some(PendingLink {
+            pkce,
+            auth,
+            scope: SCOPES,
+        });
         Ok(start)
     }
 
@@ -74,18 +83,32 @@ impl Navigraph {
     /// On success the refresh token is persisted; if the store refuses it the
     /// link still works for this session and the write is retried later.
     pub async fn link_poll(&self) -> Result<LinkPoll> {
-        let (pkce, device_code) = {
+        let (pkce, device_code, scope) = {
             let pending = self.pending.lock().await;
             let link = pending.as_ref().ok_or(NavigraphError::LinkNotStarted)?;
-            (link.pkce.clone(), link.auth.device_code.clone())
+            (link.pkce.clone(), link.auth.device_code.clone(), link.scope)
         };
         let creds = self.tokens.credentials().await?;
 
-        match self
+        let mut poll = self
             .client
-            .poll_device_token(&creds, &pkce, &device_code)
-            .await?
-        {
+            .poll_device_token(&creds, &pkce, &device_code, scope)
+            .await?;
+        if matches!(poll, Poll::InvalidScope) && scope == SCOPES {
+            // This app's client is not cleared for enroute tiles: link
+            // without them, and keep asking for less for the rest of the
+            // attempt.
+            tracing::warn!("navigraph: tiles scope refused; linking without enroute charts");
+            if let Some(link) = self.pending.lock().await.as_mut() {
+                link.scope = SCOPES_WITHOUT_TILES;
+            }
+            poll = self
+                .client
+                .poll_device_token(&creds, &pkce, &device_code, SCOPES_WITHOUT_TILES)
+                .await?;
+        }
+
+        match poll {
             Poll::Pending => Ok(LinkPoll::Pending),
             Poll::SlowDown => {
                 tracing::info!("navigraph: poll slow_down");
@@ -100,6 +123,13 @@ impl Navigraph {
                 tracing::info!("navigraph: link code expired");
                 self.pending.lock().await.take();
                 Ok(LinkPoll::Expired)
+            }
+            Poll::InvalidScope => {
+                self.pending.lock().await.take();
+                Err(NavigraphError::Api {
+                    status: 400,
+                    body: "invalid_scope".into(),
+                })
             }
             Poll::Ready(tokens) => {
                 self.pending.lock().await.take();
@@ -210,8 +240,20 @@ impl Navigraph {
         self.bearer().await
     }
 
+    /// Whether the link can open the enroute tile server: its token
+    /// response carried the CloudFront cookies, which it does only for a
+    /// link that asked for the `tiles` scope.
+    pub async fn has_tile_access(&self) -> Result<bool> {
+        Ok(self.tile_cookies().await?.is_complete())
+    }
+
+    /// One enroute tile: `layer` is the tile set with its theme
+    /// (`ifr.hi.day`).
     pub async fn tile_bytes(&self, layer: &str, z: u8, x: u32, y: u32) -> Result<Vec<u8>> {
         let cookies = self.tile_cookies().await?;
+        if !cookies.is_complete() {
+            return Err(NavigraphError::NoTileAccess);
+        }
         self.client.tile_bytes(&cookies, layer, z, x, y).await
     }
 }
