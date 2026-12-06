@@ -14,7 +14,7 @@ use infinity_efb_server::charts::{
     ChartEntry, ChartImage, ChartProvider, ChartSource, EnrouteLayer, EnrouteSet, SourceState,
     TileTheme, codes,
 };
-use infinity_efb_server::sources::{AviationWeather, FileCtlStore, PublicTiles, navigraph_entries};
+use infinity_efb_server::sources::{AviationWeather, FileBindStore, FileCtlStore, PublicTiles, navigraph_entries};
 use infinity_efb_server::{
     DEFAULT_PORT, EfbApp, EfbConfig, EfbServer, FplProvider, PairingSecret, ProviderError,
     Providers,
@@ -254,6 +254,7 @@ fn providers(app: &tauri::AppHandle) -> IpcResult<Providers> {
         wx: Some(Arc::new(AviationWeather::new(http.clone()))),
         tiles: Some(Arc::new(PublicTiles::new(http))),
         ctl: Some(Arc::new(FileCtlStore::in_app_data(Path::new(&app_data)))),
+        binds: Some(Arc::new(FileBindStore::in_app_data(Path::new(&app_data)))),
     })
 }
 

@@ -44,9 +44,9 @@ pub use pairing::{
 };
 pub use protocol::{Broadcast, ClientId, Incoming, Outgoing, PROTOCOL_VERSION, close_code};
 pub use providers::{
-    BrowserEmitter, BrowserProvider, CtlStore, DocBox, DocHit, DocHits, DocLink, DocMeta,
-    DocProvider, FplProvider, LinkTarget, MAX_TILE_ZOOM, MAX_VIEWPORT, MIN_VIEWPORT, OutlineEntry,
-    ProviderError, Providers, TILE_LAYERS, TileSource, WxProvider,
+    BindStore, BrowserEmitter, BrowserProvider, CtlStore, DocBox, DocHit, DocHits, DocLink,
+    DocMeta, DocProvider, FplProvider, LinkTarget, MAX_TILE_ZOOM, MAX_VIEWPORT, MIN_VIEWPORT,
+    OutlineEntry, ProviderError, Providers, TILE_LAYERS, TileSource, WxProvider,
 };
 pub use server::{DEFAULT_PORT, EfbConfig, EfbServer, default_bind};
 pub use spa::EfbApp;

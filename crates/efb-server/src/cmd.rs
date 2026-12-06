@@ -242,6 +242,43 @@ pub(crate) fn handle(ctx: &Ctx, client: ClientId, loopback: bool, name: String, 
                 state.forward_cmd("ctl.result", op_result("save", &result), None);
             });
         }
+        // Keybinds, keyed per aircraft module. The reply carries the key so
+        // a client asking for one module never adopts another's.
+        "binds.load" => {
+            let binds = provider!(binds);
+            let key = data
+                .get("key")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_owned();
+            ctx.spawn(async move {
+                let blob = binds.load(&key).await.unwrap_or_else(|e| {
+                    warn!(code = e.code, "efb-server: binds.load failed");
+                    Value::Null
+                });
+                state.forward_cmd("binds.stored", json!({ "key": key, "blob": blob }), None);
+            });
+        }
+        "binds.save" => {
+            let binds = provider!(binds);
+            let key = data
+                .get("key")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_owned();
+            let blob = data.get("blob").cloned().unwrap_or(Value::Null);
+            ctx.spawn(async move {
+                let result = binds.save(&key, blob).await;
+                if let Err(e) = &result {
+                    warn!(code = e.code, "efb-server: binds.save failed");
+                }
+                let mut reply = op_result("save", &result);
+                if let Some(obj) = reply.as_object_mut() {
+                    obj.insert("key".into(), json!(key));
+                }
+                state.forward_cmd("binds.result", reply, None);
+            });
+        }
         // Charts. Every one goes through the hub, which refuses all of them
         // unless the sim-session lease is live (`crate::charts`).
         "charts.alive" => {

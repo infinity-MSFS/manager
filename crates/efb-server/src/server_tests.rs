@@ -1063,3 +1063,51 @@ mod charts_lease {
         assert_eq!(r.status(), 403);
     }
 }
+
+#[tokio::test]
+async fn binds_save_then_load_round_trips_under_its_key() {
+    let dir = tempfile::tempdir().unwrap();
+    let providers = Providers {
+        binds: Some(Arc::new(crate::sources::FileBindStore::in_app_data(
+            dir.path(),
+        ))),
+        ..Providers::default()
+    };
+    let (_srv, bind) = start_with(config(true, providers)).await;
+    let (mut ws, _) = connect_async(format!("ws://{bind}/ws")).await.unwrap();
+    next_json(&mut ws).await;
+
+    send_text(
+        &mut ws,
+        r#"{"t":"cmd","name":"binds.save","data":{"key":"dc10","blob":{"version":1,"bindings":[{"id":"a"}]}}}"#,
+    )
+    .await;
+    let saved = next_json(&mut ws).await;
+    assert_eq!(saved["name"], "binds.result");
+    assert_eq!(saved["data"]["ok"], true);
+    assert_eq!(saved["data"]["key"], "dc10");
+
+    send_text(
+        &mut ws,
+        r#"{"t":"cmd","name":"binds.load","data":{"key":"dc10"}}"#,
+    )
+    .await;
+    let stored = next_json(&mut ws).await;
+    assert_eq!(stored["name"], "binds.stored");
+    assert_eq!(stored["data"]["key"], "dc10");
+    assert_eq!(stored["data"]["blob"]["bindings"][0]["id"], "a");
+
+    // Another module's key has nothing; a bad key answers Null, not an error.
+    send_text(
+        &mut ws,
+        r#"{"t":"cmd","name":"binds.load","data":{"key":"kc10"}}"#,
+    )
+    .await;
+    assert_eq!(next_json(&mut ws).await["data"]["blob"], Value::Null);
+    send_text(
+        &mut ws,
+        r#"{"t":"cmd","name":"binds.load","data":{"key":"../x"}}"#,
+    )
+    .await;
+    assert_eq!(next_json(&mut ws).await["data"]["blob"], Value::Null);
+}

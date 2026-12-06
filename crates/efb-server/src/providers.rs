@@ -203,6 +203,19 @@ pub trait CtlStore: Send + Sync {
     async fn save(&self, blob: Value) -> Result<(), ProviderError>;
 }
 
+/// Host-side storage for an aircraft's keybinds, one blob per KEY
+/// (`binds.load`, `binds.save`). The Aerodynamics 10 family's modules read
+/// the hardware themselves and keep their bindings in memory; the key is the
+/// module (`dc10`, `md10`, `kc10`), so the three, and the T-38's
+/// [`CtlStore`], never overwrite one another. The blob is opaque
+/// `{version, bindings}` JSON; the module validates it on restore.
+#[async_trait]
+pub trait BindStore: Send + Sync {
+    /// `Value::Null` when nothing is stored under `key`.
+    async fn load(&self, key: &str) -> Result<Value, ProviderError>;
+    async fn save(&self, key: &str, blob: Value) -> Result<(), ProviderError>;
+}
+
 /// Layers the map may ask for.
 pub const TILE_LAYERS: [&str; 5] = ["dark", "sat", "vfr", "ifr.lo", "ifr.hi"];
 pub const MAX_TILE_ZOOM: u8 = 18;
@@ -277,6 +290,7 @@ pub struct Providers {
     pub fpl: Option<Arc<dyn FplProvider>>,
     pub wx: Option<Arc<dyn WxProvider>>,
     pub ctl: Option<Arc<dyn CtlStore>>,
+    pub binds: Option<Arc<dyn BindStore>>,
     /// Chart sources, in the order the EFB lists them. All of them are
     /// served through the sim-session lease (`crate::charts`).
     pub charts: Vec<Arc<dyn ChartProvider>>,
@@ -293,6 +307,7 @@ impl std::fmt::Debug for Providers {
             .field("fpl", &self.fpl.is_some())
             .field("wx", &self.wx.is_some())
             .field("ctl", &self.ctl.is_some())
+            .field("binds", &self.binds.is_some())
             .field("charts", &self.charts.len())
             .field("presence", &self.presence.is_some())
             .field("tiles", &self.tiles.is_some())

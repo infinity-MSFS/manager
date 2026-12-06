@@ -4,12 +4,14 @@
 //! Providers that need nothing but a file or a public HTTP API, and helpers
 //! for the ones the app has to write itself.
 
+mod binds_file;
 mod charts;
 mod ctl_file;
 mod local_docs;
 mod tiles;
 mod weather;
 
+pub use binds_file::FileBindStore;
 pub use charts::navigraph_entries;
 pub use ctl_file::FileCtlStore;
 pub use local_docs::{
