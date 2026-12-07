@@ -1,0 +1,30 @@
+# Copyright (c) 2026 Infinity Simulations LLC.
+# SPDX-License-Identifier: MIT
+
+[package]
+name = "projector-stream"
+description = "The DC-10 cabin projector's wire: the gauge's state report, the sim variables it reads, JPEG frame chunking and reassembly and the listener's audio gain. Shared by the manager (sender) and the in-sim WASM gauge (receiver); builds for wasm32."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[features]
+default = []
+# JPEG -> RGBA on the receiving end (the gauge), pure Rust.
+decode = ["dep:zune-jpeg", "dep:zune-core"]
+
+[dependencies]
+serde = { workspace = true }
+base64 = { workspace = true }
+zune-jpeg = { version = "0.5", optional = true, default-features = false }
+zune-core = { version = "0.5", optional = true, default-features = false }
+
+[dev-dependencies]
+serde_json = { workspace = true }
+image = { version = "0.25", default-features = false, features = ["jpeg"] }
+
+[lints]
+workspace = true

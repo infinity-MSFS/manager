@@ -3,7 +3,7 @@
 
 [package]
 name = "infinity-sim-tools"
-description = "The infinity-sim-tools Tauri plugin : the custom terrain radar, the MD-10 HUD FLIR and the developer Perf page."
+description = "The infinity-sim-tools Tauri plugin : the custom terrain radar, the MD-10 HUD FLIR, the DC-10 cabin projector and the developer Perf page."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -15,6 +15,8 @@ publish.workspace = true
 infinity-sim-tools-ipc = { workspace = true }
 infinity-terrain = { workspace = true }
 infinity-flir-engine = { workspace = true }
+infinity-projector = { workspace = true }
+projector-stream = { workspace = true }
 infinity-bridge = { workspace = true }
 infinity-installer = { workspace = true }
 infinity-ipc = { workspace = true }

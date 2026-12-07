@@ -243,7 +243,7 @@ fn state_label(d: Option<&FlirDiag>) -> &'static str {
 }
 
 #[component]
-fn Pill(
+pub(super) fn Pill(
     on: Signal<bool>,
     #[prop(optional)] warn: Option<Signal<bool>>,
     children: Children,
@@ -384,7 +384,7 @@ fn PreviewCard(diag: RwSignal<Option<FlirDiag>>) -> impl IntoView {
 }
 
 #[component]
-fn Readout(label: &'static str, #[prop(into)] value: Signal<String>) -> impl IntoView {
+pub(super) fn Readout(label: &'static str, #[prop(into)] value: Signal<String>) -> impl IntoView {
     view! {
         <div class="flex items-baseline justify-between gap-2 py-0.5 text-xs">
             <span class="text-white/45">{label}</span>
@@ -396,7 +396,7 @@ fn Readout(label: &'static str, #[prop(into)] value: Signal<String>) -> impl Int
 }
 
 #[component]
-fn SliderRow(
+pub(super) fn SliderRow(
     label: &'static str,
     value: Signal<f64>,
     /// `(min, max, step)`.

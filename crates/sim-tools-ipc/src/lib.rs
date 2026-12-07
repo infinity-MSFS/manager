@@ -2,13 +2,15 @@
 // SPDX-License-Identifier: MIT
 
 //! IPC contract of the `infinity-sim-tools` plugin: the terrain radar
-//! database, the MD-10 HUD's FLIR (nose camera) and the developer Perf page.
+//! database, the MD-10 HUD's FLIR (nose camera), the DC-10 cabin projector
+//! and the developer Perf page.
 //!
 //! Shared by the plugin (native) and the UI (wasm32), so it holds
 //! plain data only.
 
 pub mod flir;
 pub mod perf;
+pub mod projector;
 pub mod terrain;
 
 use infinity_ipc::define_commands;
@@ -43,6 +45,29 @@ define_commands! {
     perf_snapshot => PerfSnapshot(String) -> Option<String>;
     perf_set_paused => PerfSetPaused(bool) -> ();
     perf_reset => PerfReset(()) -> ();
+
+    /// The DC-10 cabin projector: what it plays and how it is doing.
+    projector_status => ProjectorStatusGet(()) -> projector::ProjectorStatus;
+    projector_settings_get => ProjectorSettingsGet(()) -> projector::ProjectorSettings;
+    /// The defaults, for a reset in the UI.
+    projector_settings_default => ProjectorSettingsDefault(()) -> projector::ProjectorSettings;
+    /// Applies at once; `persist` also writes them to disk. Returns them
+    /// as clamped.
+    projector_settings_set => ProjectorSettingsSet(projector::ProjectorSettingsSetArgs) -> projector::ProjectorSettings;
+    projector_playlist_get => ProjectorPlaylistGet(()) -> projector::Playlist;
+    /// Replaces the playlist (reorder, remove, repeat) and saves it.
+    /// Returns it as kept (out-of-range `current` clamped).
+    projector_playlist_set => ProjectorPlaylistSet(projector::Playlist) -> projector::Playlist;
+    /// Opens a file picker and appends the chosen videos. Returns the
+    /// playlist, unchanged if the picker was cancelled.
+    projector_playlist_add => ProjectorPlaylistAdd(()) -> projector::Playlist;
+    /// Plays playlist item `n` from its start (it starts once the sim has
+    /// the projector on and playing).
+    projector_select => ProjectorSelect(usize) -> ();
+    /// Moves the current item to this many seconds in.
+    projector_seek => ProjectorSeek(f64) -> ();
+    /// The latest frame as sent to the screen.
+    projector_preview => ProjectorPreviewGet(projector::ProjectorPreviewArgs) -> Option<projector::ProjectorPreview>;
 }
 
 #[cfg(test)]
@@ -56,6 +81,6 @@ mod tests {
             super::TerrainStatusGet::NAME,
             "plugin:infinity-sim-tools|terrain_status"
         );
-        assert_eq!(super::ALL.len(), 14);
+        assert_eq!(super::ALL.len(), 24);
     }
 }

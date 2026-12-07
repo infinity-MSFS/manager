@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: MIT
 
 //! The `infinity-sim-tools` Tauri plugin: the custom terrain radar, the
-//! MD-10 HUD's FLIR (nose camera) and the developer Perf page.
+//! MD-10 HUD's FLIR (nose camera), the DC-10 cabin projector and the
+//! developer Perf page.
 //!
 //! Each talks to its gauges over a loopback bridge on the app's
 //! [`BridgeManager`], which the community app creates in its own setup.
@@ -11,6 +12,7 @@
 
 mod flir;
 mod perf;
+mod projector;
 mod terrain;
 
 use std::path::PathBuf;
@@ -21,6 +23,7 @@ use std::time::{Duration, Instant};
 use infinity_bridge::{BridgeKind, BridgeManager, BridgeSpec};
 use infinity_flir_engine::FlirEngine;
 use infinity_ipc::{Command, IpcError, IpcResult};
+use infinity_projector::ProjectorEngine;
 use infinity_sim_tools_ipc as contract;
 use infinity_terrain::{LoadInfo, TerrainEngine};
 use tauri::async_runtime::JoinHandle;
@@ -67,6 +70,7 @@ pub fn init(config: Config) -> TauriPlugin<Wry> {
             app.manage(SimTools {
                 terrain: TerrainEngine::spawn()?,
                 flir: FlirEngine::spawn(app_data.clone()),
+                projector: ProjectorEngine::spawn(app_data.clone()),
                 app_data,
                 worker_base: config.worker_base_url,
                 http,
@@ -106,6 +110,7 @@ pub(crate) struct SimTools {
     /// A download prompt is on screen.
     prompting: AtomicBool,
     flir: FlirEngine,
+    projector: ProjectorEngine,
     perf: Arc<Mutex<perf::Perf>>,
     started: AtomicBool,
 }
@@ -131,6 +136,7 @@ fn start(app: &AppHandle) {
     let bridges = bridges.inner().clone();
     terrain::serve(app, &bridges);
     flir::serve(&state.flir, &bridges);
+    projector::serve(&state.projector, &bridges);
     serve_perf(&state.perf, &bridges);
     let handle = app.clone();
     tauri::async_runtime::spawn(async move { terrain::load_existing(&handle).await });
@@ -197,6 +203,16 @@ handlers![
     perf_snapshot,
     perf_set_paused,
     perf_reset,
+    projector_status,
+    projector_settings_get,
+    projector_settings_default,
+    projector_settings_set,
+    projector_playlist_get,
+    projector_playlist_set,
+    projector_playlist_add,
+    projector_select,
+    projector_seek,
+    projector_preview,
 ];
 
 fn join_error(e: impl std::fmt::Display) -> IpcError {
@@ -301,6 +317,111 @@ async fn perf_set_paused(
 async fn perf_reset(state: State<'_, SimTools>) -> Out<contract::PerfReset> {
     state.perf().reset();
     Ok(())
+}
+
+#[tauri::command]
+async fn projector_status(state: State<'_, SimTools>) -> Out<contract::ProjectorStatusGet> {
+    Ok(state.projector.status())
+}
+
+#[tauri::command]
+async fn projector_settings_get(state: State<'_, SimTools>) -> Out<contract::ProjectorSettingsGet> {
+    Ok(state.projector.settings())
+}
+
+#[tauri::command]
+async fn projector_settings_default() -> Out<contract::ProjectorSettingsDefault> {
+    Ok(infinity_projector::settings::defaults())
+}
+
+#[tauri::command]
+async fn projector_settings_set(
+    state: State<'_, SimTools>,
+    args: Args<contract::ProjectorSettingsSet>,
+) -> Out<contract::ProjectorSettingsSet> {
+    let engine = state.projector.clone();
+    tauri::async_runtime::spawn_blocking(move || engine.set_settings(args.settings, args.persist))
+        .await
+        .map_err(join_error)?
+        .map_err(IpcError::from)
+}
+
+#[tauri::command]
+async fn projector_playlist_get(state: State<'_, SimTools>) -> Out<contract::ProjectorPlaylistGet> {
+    Ok(state.projector.playlist())
+}
+
+#[tauri::command]
+async fn projector_playlist_set(
+    state: State<'_, SimTools>,
+    args: Args<contract::ProjectorPlaylistSet>,
+) -> Out<contract::ProjectorPlaylistSet> {
+    let engine = state.projector.clone();
+    tauri::async_runtime::spawn_blocking(move || engine.set_playlist(args))
+        .await
+        .map_err(join_error)?
+        .map_err(IpcError::from)
+}
+
+/// The video types Media Foundation plays out of the box.
+const VIDEO_EXTENSIONS: &[&str] = &["mp4", "m4v", "mov", "mkv", "wmv", "avi", "webm"];
+
+#[tauri::command]
+async fn projector_playlist_add(
+    app: AppHandle,
+    state: State<'_, SimTools>,
+) -> Out<contract::ProjectorPlaylistAdd> {
+    use tauri_plugin_dialog::DialogExt;
+    let engine = state.projector.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let picked = app
+            .dialog()
+            .file()
+            .set_title("Add videos to the projector")
+            .add_filter("Video", VIDEO_EXTENSIONS)
+            .blocking_pick_files();
+        let files: Vec<PathBuf> = picked
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|p| p.into_path().ok())
+            .collect();
+        if files.is_empty() {
+            Ok(engine.playlist())
+        } else {
+            engine.add_files(files)
+        }
+    })
+    .await
+    .map_err(join_error)?
+    .map_err(IpcError::from)
+}
+
+#[tauri::command]
+async fn projector_select(
+    state: State<'_, SimTools>,
+    args: Args<contract::ProjectorSelect>,
+) -> Out<contract::ProjectorSelect> {
+    state.projector.select(args).map_err(IpcError::from)
+}
+
+#[tauri::command]
+async fn projector_seek(
+    state: State<'_, SimTools>,
+    args: Args<contract::ProjectorSeek>,
+) -> Out<contract::ProjectorSeek> {
+    state.projector.seek(args);
+    Ok(())
+}
+
+#[tauri::command]
+async fn projector_preview(
+    state: State<'_, SimTools>,
+    args: Args<contract::ProjectorPreviewGet>,
+) -> Out<contract::ProjectorPreviewGet> {
+    let engine = state.projector.clone();
+    tauri::async_runtime::spawn_blocking(move || engine.preview(args.after_seq))
+        .await
+        .map_err(join_error)
 }
 
 #[cfg(test)]

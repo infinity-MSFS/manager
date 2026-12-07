@@ -2,12 +2,14 @@
 // SPDX-License-Identifier: MIT
 
 //! Views for the `infinity-sim-tools` plugin: the terrain radar database
-//! (a Settings section and a configurator panel) and the developer Perf
-//! page (with the FLIR panel).
+//! (a Settings section and a configurator panel), the DC-10 cabin
+//! projector (a page on the aircraft's library row and a Settings section)
+//! and the developer Perf page (with the FLIR panel).
 
 mod charts;
 mod flir;
 mod perf;
+mod projector;
 mod terrain;
 
 use std::future::Future;
@@ -18,10 +20,12 @@ use crate::ipc;
 use infinity_ui::prelude::*;
 
 pub use perf::Perf;
+pub use projector::{Projector, ProjectorSettingsSection};
 pub use terrain::{TerrainSettings, configurator_panel as terrain_panel};
 
 /// Adds the sim-tools views: the terrain database as a Settings section
-/// and a configurator panel, and the Perf page (with FLIR) behind `perf`.
+/// and a configurator panel, the cabin projector (page, library button and
+/// Settings section), and the Perf page (with FLIR) behind `perf`.
 /// The desktop app must register the `infinity-sim-tools` plugin.
 pub fn register(extensions: &mut crate::Extensions, perf: crate::Gate, nav: crate::Nav) {
     extensions.pages.push(crate::ExtensionPage {
@@ -35,6 +39,29 @@ pub fn register(extensions: &mut crate::Extensions, perf: crate::Gate, nav: crat
         label: "Terrain radar",
         gate: crate::Gate::Everyone,
         view: || view! { <TerrainSettings /> }.into_any(),
+    });
+    // The cabin projector: opened from the DC-10's library row, as the
+    // Systems viewer is; its volume and picture in Settings.
+    extensions.pages.push(crate::ExtensionPage {
+        slug: "projector",
+        label: "Projector",
+        gate: crate::Gate::Everyone,
+        nav: crate::Nav::Hidden,
+        view: || view! { <Projector /> }.into_any(),
+    });
+    extensions.product_actions.push(crate::ProductAction {
+        label: "Projector",
+        icon: icons::MONITOR,
+        gate: crate::Gate::Everyone,
+        applies: |p| {
+            infinity_sim_tools_ipc::projector::PROJECTOR_PRODUCT_IDS.contains(&p.id.as_str())
+        },
+        slug: "projector",
+    });
+    extensions.settings.push(crate::SettingsSection {
+        label: "Cabin projector",
+        gate: crate::Gate::Everyone,
+        view: || view! { <ProjectorSettingsSection /> }.into_any(),
     });
     extensions.configurator.push(crate::ConfiguratorPanel {
         view: terrain_panel,

@@ -25,6 +25,8 @@ members = [
     "crates/sim-tools-ipc",
     "crates/terrain",
     "crates/flir",
+    "crates/projector-stream",
+    "crates/projector",
     "crates/sim-tools",
     "crates/app",
     "apps/desktop",
@@ -53,6 +55,8 @@ default-members = [
     "crates/sim-tools-ipc",
     "crates/terrain",
     "crates/flir",
+    "crates/projector-stream",
+    "crates/projector",
     "crates/sim-tools",
     "crates/app",
     "apps/desktop",
@@ -92,6 +96,8 @@ infinity-sim-tools-ipc = { path = "crates/sim-tools-ipc" }
 infinity-sim-tools = { path = "crates/sim-tools" }
 infinity-terrain = { path = "crates/terrain" }
 infinity-flir-engine = { path = "crates/flir" }
+projector-stream = { path = "crates/projector-stream" }
+infinity-projector = { path = "crates/projector" }
 
 # Sister repos (public), pinned by commit: the terrain radar renderer, the nose
 # camera (infinity-viewports) and the thermal model + wire (infinity-flir).
@@ -192,6 +198,12 @@ opt-level = 3
 [profile.dev.package.infinity-viewports-host]
 opt-level = 3
 [profile.dev.package.infinity-viewports-protocol]
+opt-level = 3
+# The projector converts, scales and JPEG-encodes every frame: unoptimized
+# it falls behind a 24 fps video in a dev build.
+[profile.dev.package.infinity-projector]
+opt-level = 3
+[profile.dev.package.image]
 opt-level = 3
 
 [profile.release]
