@@ -208,10 +208,20 @@ pub(crate) fn NavBar() -> impl IntoView {
             active=active
             on_select=Callback::new(move |href: String| navigate(&href, Default::default()))
             brand=ViewFn::from(|| ())
-            actions=ViewFn::from(|| view! { <NavMenus /> <AccountControls /> })
+            actions=ViewFn::from(|| view! { <NavActions /> <NavMenus /> <AccountControls /> })
             breakpoint=0.0
         />
     }
+}
+
+/// The editions' own nav bar indicators (`Extensions::nav_actions`).
+#[component]
+fn NavActions() -> impl IntoView {
+    use_extensions()
+        .nav_actions
+        .iter()
+        .map(|view| view())
+        .collect_view()
 }
 
 /// The pages filed under a dropdown ([`Nav::Menu`]), one dropdown per

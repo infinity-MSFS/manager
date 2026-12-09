@@ -30,6 +30,10 @@ pub struct Extensions {
     /// Views mounted once for the life of the window, for work that is
     /// not tied to a page: listening for events, raising notices.
     pub background: Vec<fn() -> AnyView>,
+    /// Views on the nav bar's right, before the dropdowns and account
+    /// controls: status indicators such as an update being ready. Each
+    /// renders nothing while it has nothing to say.
+    pub nav_actions: Vec<fn() -> AnyView>,
 }
 
 #[derive(Debug, Clone)]
