@@ -101,6 +101,59 @@ pub struct SensorLook {
     pub noise_sigma: f32,
 }
 
+/// Where the engine takes the infinity-viewports DLLs from.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DllSource {
+    /// What ships with the manager (a dev build prefers a sibling
+    /// infinity-viewports checkout's `target/release`).
+    #[default]
+    Bundled,
+    /// Both DLLs from one folder ([`FlirSettings::dll_dir`]).
+    BuildDir,
+    /// Each DLL from its own file ([`FlirSettings::bridge_dll`],
+    /// [`FlirSettings::core_dll`]).
+    Manual,
+}
+
+/// What a file picker in the DLL section picks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DllPick {
+    BuildDir,
+    Bridge,
+    Core,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FlirDllPickArgs {
+    pub pick: DllPick,
+    /// Where the picker opens (its folder is used for a file).
+    #[serde(default)]
+    pub start: Option<String>,
+}
+
+/// One DLL as the given settings resolve it.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DllProbe {
+    pub path: Option<String>,
+    /// Why there is no path, as a sentence.
+    pub error: Option<String>,
+    /// Last write, unix seconds: tells a fresh build from a stale one.
+    pub modified_unix: Option<f64>,
+    pub bytes: Option<u64>,
+}
+
+/// Both DLLs as the given settings resolve them.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FlirDlls {
+    pub bridge: DllProbe,
+    pub core: DllProbe,
+}
+
 /// Everything the panel tunes. The engine owns the defaults
 /// ([`crate::FlirSettingsDefault`]) and clamps what it is given.
 ///
@@ -108,9 +161,16 @@ pub struct SensorLook {
 /// by either version reads in the other.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct FlirSettings {
-    /// `infinity_viewports_bridge.dll`; `None` searches the usual places.
+    /// Where the two DLLs come from.
+    #[serde(default)]
+    pub dll_source: DllSource,
+    /// [`DllSource::BuildDir`]: a folder holding both DLLs, or an
+    /// infinity-viewports checkout (its `target/release` is used).
+    #[serde(default)]
+    pub dll_dir: Option<String>,
+    /// [`DllSource::Manual`]: `infinity_viewports_bridge.dll`.
     pub bridge_dll: Option<String>,
-    /// `infinity_viewports_core.dll`.
+    /// [`DllSource::Manual`]: `infinity_viewports_core.dll`.
     pub core_dll: Option<String>,
     /// Frames developed and streamed per second, at most.
     pub max_fps: f32,
@@ -150,4 +210,52 @@ pub struct FlirPreview {
     pub height: u32,
     /// `data:image/png;base64,...`, ready for an `<img src>`.
     pub data_url: String,
+}
+
+/// How sure the manager is that a sim crash was the FLIR's doing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CrashVerdict {
+    /// Windows names one of the FLIR's DLLs as the faulting module.
+    Ours,
+    /// The sim died within seconds of the HUD moving or the FLIR view
+    /// changing.
+    Likely,
+    /// The FLIR was loaded, but nothing it did was close to the crash.
+    Possible,
+}
+
+/// A sim crash the manager saw while the FLIR was in the sim. The full
+/// report is `report.txt` in `folder`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FlirCrash {
+    /// `<unix seconds>-<pid>`.
+    pub id: String,
+    pub at_unix: f64,
+    pub pid: u32,
+    pub verdict: CrashVerdict,
+    /// One sentence for the user.
+    pub headline: String,
+    /// Seconds between the HUD last being lowered or stowed and the crash.
+    #[serde(default)]
+    pub since_hud_s: Option<f32>,
+    /// The FLIR's last risky action and how long before the crash.
+    #[serde(default)]
+    pub last_action: Option<String>,
+    /// Faulting module and exception, from Windows' record.
+    #[serde(default)]
+    pub module: Option<String>,
+    #[serde(default)]
+    pub exception: Option<String>,
+    pub folder: String,
+    /// The user closed the notice.
+    #[serde(default)]
+    pub dismissed: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FlirCrashArgs {
+    pub id: String,
 }

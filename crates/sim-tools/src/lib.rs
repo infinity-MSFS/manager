@@ -15,7 +15,7 @@ mod perf;
 mod projector;
 mod terrain;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
@@ -198,6 +198,13 @@ handlers![
     flir_settings_set,
     flir_unload,
     flir_preview,
+    flir_crashes,
+    flir_crash_text,
+    flir_crash_dismiss,
+    flir_crash_open,
+    flir_crash_save,
+    flir_dlls_check,
+    flir_dll_pick,
     perf_overview,
     perf_view,
     perf_snapshot,
@@ -281,6 +288,149 @@ async fn flir_preview(
         .await
         .map_err(join_error)?
         .map_err(IpcError::from)
+}
+
+#[tauri::command]
+async fn flir_crashes(state: State<'_, SimTools>) -> Out<contract::FlirCrashesGet> {
+    let engine = state.flir.clone();
+    tauri::async_runtime::spawn_blocking(move || engine.crashes())
+        .await
+        .map_err(join_error)
+}
+
+fn no_report(id: &str) -> IpcError {
+    IpcError::new(
+        infinity_ipc::IpcErrorCode::ValidationFailed,
+        format!("no crash report {id}"),
+    )
+}
+
+#[tauri::command]
+async fn flir_crash_text(
+    state: State<'_, SimTools>,
+    args: Args<contract::FlirCrashText>,
+) -> Out<contract::FlirCrashText> {
+    let engine = state.flir.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        engine
+            .crash_text(&args.id)
+            .ok_or_else(|| no_report(&args.id))
+    })
+    .await
+    .map_err(join_error)?
+}
+
+#[tauri::command]
+async fn flir_crash_dismiss(
+    state: State<'_, SimTools>,
+    args: Args<contract::FlirCrashDismiss>,
+) -> Out<contract::FlirCrashDismiss> {
+    let engine = state.flir.clone();
+    tauri::async_runtime::spawn_blocking(move || engine.dismiss_crash(&args.id))
+        .await
+        .map_err(join_error)?
+        .map_err(IpcError::from)
+}
+
+#[tauri::command]
+async fn flir_crash_open(
+    app: AppHandle,
+    state: State<'_, SimTools>,
+    args: Args<contract::FlirCrashOpen>,
+) -> Out<contract::FlirCrashOpen> {
+    let folder = state
+        .flir
+        .crash_folder(&args.id)
+        .ok_or_else(|| no_report(&args.id))?;
+    use tauri_plugin_opener::OpenerExt;
+    // ShellExecute, as the EFB's docs folder: explorer.exe spawned by hand
+    // can start and open nothing. It also wants no `\\?\` prefix.
+    let shown = folder.display().to_string();
+    let path = shown.strip_prefix(r"\\?\").unwrap_or(&shown).to_owned();
+    app.opener()
+        .open_path(path, None::<&str>)
+        .map_err(|e| IpcError::internal(format!("open {shown}: {e}")))
+}
+
+#[tauri::command]
+async fn flir_crash_save(
+    app: AppHandle,
+    state: State<'_, SimTools>,
+    args: Args<contract::FlirCrashSave>,
+) -> Out<contract::FlirCrashSave> {
+    use tauri_plugin_dialog::DialogExt;
+    let engine = state.flir.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let text = engine
+            .crash_text(&args.id)
+            .ok_or_else(|| no_report(&args.id))?;
+        let picked = app
+            .dialog()
+            .file()
+            .set_title("Save the crash report")
+            .set_file_name(format!("flir-crash-{}.txt", args.id))
+            .add_filter("Text", &["txt"])
+            .blocking_save_file();
+        let Some(path) = picked.and_then(|p| p.into_path().ok()) else {
+            return Ok(None);
+        };
+        std::fs::write(&path, text)
+            .map_err(|e| IpcError::internal(format!("save {}: {e}", path.display())))?;
+        Ok(Some(path.display().to_string()))
+    })
+    .await
+    .map_err(join_error)?
+}
+
+#[tauri::command]
+async fn flir_dlls_check(
+    state: State<'_, SimTools>,
+    args: Args<contract::FlirDllsCheck>,
+) -> Out<contract::FlirDllsCheck> {
+    let engine = state.flir.clone();
+    tauri::async_runtime::spawn_blocking(move || engine.dlls(&args))
+        .await
+        .map_err(join_error)
+}
+
+#[tauri::command]
+async fn flir_dll_pick(
+    app: AppHandle,
+    args: Args<contract::FlirDllPick>,
+) -> Out<contract::FlirDllPick> {
+    use infinity_sim_tools_ipc::flir::DllPick;
+    use infinity_flir_engine::dlls::{BRIDGE_DLL, CORE_DLL};
+    use tauri_plugin_dialog::DialogExt;
+    tauri::async_runtime::spawn_blocking(move || {
+        // Open where the current choice is: a file's folder, or the folder.
+        let start = args
+            .start
+            .map(PathBuf::from)
+            .map(|p| if p.is_file() { p.parent().map(Path::to_path_buf).unwrap_or(p) } else { p })
+            .filter(|p| p.is_dir());
+        let mut dialog = app.dialog().file();
+        if let Some(start) = start {
+            dialog = dialog.set_directory(start);
+        }
+        let picked = match args.pick {
+            DllPick::BuildDir => dialog
+                .set_title("Folder with the infinity-viewports DLLs (or the checkout)")
+                .blocking_pick_folder(),
+            DllPick::Bridge | DllPick::Core => {
+                let name = if args.pick == DllPick::Bridge { BRIDGE_DLL } else { CORE_DLL };
+                dialog
+                    .set_title(format!("Pick {name}"))
+                    .set_file_name(name)
+                    .add_filter("DLL", &["dll"])
+                    .blocking_pick_file()
+            }
+        };
+        picked
+            .and_then(|p| p.into_path().ok())
+            .map(|p| p.display().to_string())
+    })
+    .await
+    .map_err(join_error)
 }
 
 #[tauri::command]

@@ -58,6 +58,14 @@ pub enum Release {
     /// The core could not get its nose view back for [`nose_patience`]:
     /// a fresh injection is the last resort.
     NoseLost,
+    /// An engine call made by the core faulted inside the sim. The core
+    /// stops calling the engine; the sim gets no fresh injection either,
+    /// since the engine's state is unknown.
+    EngineFault,
+    /// The core turned itself off for this sim session: this sim build's
+    /// layout is not the one it knows, or it could not give views back.
+    /// A fresh injection would only do the same again.
+    Disabled,
 }
 
 /// How long the core may try to get its nose view back by itself before the
@@ -80,6 +88,8 @@ impl Release {
             Self::Rebuilt => "a different build of the viewports DLLs",
             Self::Stalled => "the bridge stopped responding",
             Self::NoseLost => "the nose view could not be reacquired",
+            Self::EngineFault => "an engine call faulted inside the sim",
+            Self::Disabled => "the nose camera turned itself off in this sim",
         }
     }
 }
@@ -136,6 +146,16 @@ impl Demand {
             .filter(|s| s.report.active)
             .max_by_key(|s| s.at)
             .map(|s| s.report.clone())
+    }
+
+    /// When any gauge last reported.
+    pub fn last_report(&self) -> Option<Instant> {
+        self.last_report
+    }
+
+    /// A goodbye left no gauge behind and its grace is running.
+    pub fn farewell_pending(&self) -> bool {
+        self.farewell.is_some()
     }
 
     /// The gauges currently alive, sorted.

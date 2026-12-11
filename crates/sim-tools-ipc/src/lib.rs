@@ -36,6 +36,23 @@ define_commands! {
     flir_unload => FlirUnload(()) -> ();
     /// The latest frame as the gauge receives it, as a PNG.
     flir_preview => FlirPreviewGet(flir::FlirPreviewArgs) -> Option<flir::FlirPreview>;
+    /// Sim crashes seen while the FLIR was loaded, newest first.
+    flir_crashes => FlirCrashesGet(()) -> Vec<flir::FlirCrash>;
+    /// One crash report as text, ready to send to us.
+    flir_crash_text => FlirCrashText(flir::FlirCrashArgs) -> String;
+    /// Hides a crash notice (the report stays on disk).
+    flir_crash_dismiss => FlirCrashDismiss(flir::FlirCrashArgs) -> ();
+    /// Opens a crash report's folder in Explorer.
+    flir_crash_open => FlirCrashOpen(flir::FlirCrashArgs) -> ();
+    /// Saves a copy of a crash report where the user picks. The path, or
+    /// `None` if the picker was cancelled.
+    flir_crash_save => FlirCrashSave(flir::FlirCrashArgs) -> Option<String>;
+    /// Where the given settings would take the two DLLs from, without
+    /// touching the sim.
+    flir_dlls_check => FlirDllsCheck(flir::FlirSettings) -> flir::FlirDlls;
+    /// A native picker for a DLL or the build folder. The path, or `None`
+    /// if cancelled.
+    flir_dll_pick => FlirDllPick(flir::FlirDllPickArgs) -> Option<String>;
 
     /// Every module that has sent samples.
     perf_overview => PerfOverviewGet(()) -> perf::PerfOverview;
@@ -81,6 +98,6 @@ mod tests {
             super::TerrainStatusGet::NAME,
             "plugin:infinity-sim-tools|terrain_status"
         );
-        assert_eq!(super::ALL.len(), 24);
+        assert_eq!(super::ALL.len(), 31);
     }
 }

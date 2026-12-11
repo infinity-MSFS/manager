@@ -34,6 +34,7 @@ use infinity_sim_tools_ipc::{
 use infinity_ui::prelude::*;
 use leptos::task::spawn_local;
 
+use super::flir_dlls::DllSourcePicker;
 use super::{Section, poll};
 
 const DIAG_POLL_MS: u32 = 250;
@@ -44,20 +45,20 @@ const APPLY_DEBOUNCE_MS: u32 = 120;
 
 /// Live settings: every edit applies (debounced) without saving.
 #[derive(Clone, Copy)]
-struct Editor {
-    settings: RwSignal<Option<FlirSettings>>,
+pub(super) struct Editor {
+    pub(super) settings: RwSignal<Option<FlirSettings>>,
     dirty: RwSignal<bool>,
     generation: RwSignal<u64>,
-    error: RwSignal<Option<IpcError>>,
+    pub(super) error: RwSignal<Option<IpcError>>,
 }
 
 impl Editor {
-    fn read<T: Default>(self, f: impl Fn(&FlirSettings) -> T) -> T {
+    pub(super) fn read<T: Default>(self, f: impl Fn(&FlirSettings) -> T) -> T {
         self.settings
             .with(|s| s.as_ref().map(&f).unwrap_or_default())
     }
 
-    fn edit(self, f: impl FnOnce(&mut FlirSettings)) {
+    pub(super) fn edit(self, f: impl FnOnce(&mut FlirSettings)) {
         self.settings.update(|s| {
             if let Some(s) = s {
                 f(s);
@@ -159,10 +160,12 @@ pub(super) fn FlirPanel() -> impl IntoView {
     let defaults = Action::new_local(move |(): &()| async move {
         match ipc::invoke::<FlirSettingsDefault>(&()).await {
             Ok(d) => editor.edit(|s| {
-                let (bridge_dll, core_dll) = (s.bridge_dll.take(), s.core_dll.take());
+                // Defaults are for the look, not where the DLLs come from.
                 *s = FlirSettings {
-                    bridge_dll,
-                    core_dll,
+                    dll_source: s.dll_source,
+                    dll_dir: s.dll_dir.take(),
+                    bridge_dll: s.bridge_dll.take(),
+                    core_dll: s.core_dll.take(),
                     ..d
                 };
             }),
@@ -453,27 +456,6 @@ pub(super) fn SliderRow(
 }
 
 #[component]
-fn PathField(
-    label: &'static str,
-    hint: &'static str,
-    found: Signal<Option<String>>,
-    value: Signal<String>,
-    on_input: Callback<String>,
-) -> impl IntoView {
-    view! {
-        <div class="flex flex-col gap-1 py-1.5">
-            <span class="flex justify-between gap-2 text-xs">
-                <span class="text-white/70">{label}</span>
-                <span class="max-w-[60%] truncate text-white/35" title=move || found.get().unwrap_or_default()>
-                    {move || found.get().map_or_else(|| "not found".to_owned(), |f| format!("using {f}"))}
-                </span>
-            </span>
-            <TextInput value=value on_input=on_input placeholder=format!("auto: {hint}") size=Size::Sm />
-        </div>
-    }
-}
-
-#[component]
 fn EngineCard(
     diag: RwSignal<Option<FlirDiag>>,
     editor: Editor,
@@ -496,10 +478,6 @@ fn EngineCard(
             </Button>
         }
     });
-    let path = move |get: fn(&FlirSettings) -> Option<String>| {
-        Signal::derive(move || editor.read(|s| get(s).unwrap_or_default()))
-    };
-    let set_path = |v: String| (!v.trim().is_empty()).then_some(v);
     view! {
         <Section title="Engine" icon=icons::CPU aside=aside>
             {move || {
@@ -528,23 +506,7 @@ fn EngineCard(
                 value=text(|d| if d.pose { "SimConnect live".to_owned() } else { d.pose_error.clone().unwrap_or_else(|| "-".to_owned()) })
             />
             <div class="my-3 h-px bg-white/10"></div>
-            <PathField
-                label="Bridge DLL"
-                hint="infinity_viewports_bridge.dll"
-                found=Signal::derive(move || diag.with(|d| d.as_ref().and_then(|d| d.bridge_dll.clone())))
-                value=path(|s| s.bridge_dll.clone())
-                on_input=Callback::new(move |v: String| editor.edit(|s| s.bridge_dll = set_path(v)))
-            />
-            <PathField
-                label="Core DLL"
-                hint="infinity_viewports_core.dll"
-                found=Signal::derive(move || diag.with(|d| d.as_ref().and_then(|d| d.core_dll.clone())))
-                value=path(|s| s.core_dll.clone())
-                on_input=Callback::new(move |v: String| editor.edit(|s| s.core_dll = set_path(v)))
-            />
-            <p class="mt-2 text-[11px] leading-relaxed text-white/35">
-                "Empty searches next to the manager, then the app data folder's flir/viewports, then a sibling infinity-viewports/target. Build the DLLs with the sim closed: a loaded DLL is locked until it is unloaded."
-            </p>
+            <DllSourcePicker editor=editor diag=diag />
             <div class="my-3 h-px bg-white/10"></div>
             {editor.slider("Max frame rate", |s| s.max_fps, |s, v| s.max_fps = v, (1.0, 30.0, 1.0), " fps")}
             {editor.slider(

@@ -7,7 +7,9 @@
 //! and the developer Perf page (with the FLIR panel).
 
 mod charts;
+mod crash;
 mod flir;
+mod flir_dlls;
 mod perf;
 mod projector;
 mod terrain;
@@ -19,6 +21,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use crate::ipc;
 use infinity_ui::prelude::*;
 
+pub use crash::FlirCrashNotice;
 pub use perf::Perf;
 pub use projector::{Projector, ProjectorSettingsSection};
 pub use terrain::{TerrainSettings, configurator_panel as terrain_panel};
@@ -66,6 +69,11 @@ pub fn register(extensions: &mut crate::Extensions, perf: crate::Gate, nav: crat
     extensions.configurator.push(crate::ConfiguratorPanel {
         view: terrain_panel,
     });
+    // The sim crashed with the FLIR in it: offer the report, to everyone
+    // (it renders nothing until there is one).
+    extensions
+        .nav_actions
+        .push(|| view! { <FlirCrashNotice /> }.into_any());
 }
 
 /// Runs `tick` every `every_ms` while the calling component is mounted.

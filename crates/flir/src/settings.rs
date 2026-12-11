@@ -7,7 +7,7 @@
 use std::path::{Path, PathBuf};
 
 use flir_types::SensorParams;
-use infinity_sim_tools_ipc::flir::{FlirSettings, NoseCamera, SensorLook};
+use infinity_sim_tools_ipc::flir::{DllSource, FlirSettings, NoseCamera, SensorLook};
 use serde_json::Value;
 
 use crate::error::{FlirError, Result};
@@ -50,6 +50,8 @@ pub fn default_look() -> SensorLook {
 
 pub fn defaults() -> FlirSettings {
     FlirSettings {
+        dll_source: DllSource::Bundled,
+        dll_dir: None,
         bridge_dll: None,
         core_dll: None,
         max_fps: 15.0,
@@ -87,6 +89,7 @@ pub fn sanitized(mut s: FlirSettings) -> FlirSettings {
             *p = None;
         }
     };
+    blank(&mut s.dll_dir);
     blank(&mut s.bridge_dll);
     blank(&mut s.core_dll);
     s
@@ -121,8 +124,18 @@ pub fn load(app_data_dir: &Path) -> FlirSettings {
     let Some(on_disk) = parsed else {
         return defaults();
     };
+    // Before `dll_source` existed a path meant "use this file".
+    let legacy_manual = on_disk.get("dll_source").is_none()
+        && ["bridge_dll", "core_dll"]
+            .iter()
+            .any(|k| on_disk.get(k).and_then(Value::as_str).is_some_and(|v| !v.trim().is_empty()));
     match overlay(&defaults(), on_disk) {
-        Ok(s) => sanitized(s),
+        Ok(mut s) => {
+            if legacy_manual {
+                s.dll_source = DllSource::Manual;
+            }
+            sanitized(s)
+        }
         Err(e) => {
             tracing::warn!(path = %file.display(), error = %e, "flir: settings unreadable; using defaults");
             defaults()
@@ -183,6 +196,7 @@ mod tests {
         assert_eq!(s.camera.pitch_deg, -2.5);
         assert_eq!(s.camera.fov_deg, default_camera().fov_deg);
         assert_eq!(s.bridge_dll.as_deref(), Some("C:\\x.dll"));
+        assert_eq!(s.dll_source, DllSource::Manual, "a v3 path means that file");
         assert_eq!(s.sensor, default_look());
     }
 

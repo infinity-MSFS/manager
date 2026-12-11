@@ -36,7 +36,7 @@ console_error_panic_hook = { workspace = true }
 
 [dependencies.web-sys]
 workspace = true
-features = ["Window", "Document", "Element", "Node", "HtmlElement", "HtmlInputElement", "Event", "EventTarget", "MouseEvent", "PointerEvent", "KeyboardEvent", "DomRect", "console"]
+features = ["Window", "Document", "Element", "Node", "HtmlElement", "HtmlInputElement", "Event", "EventTarget", "MouseEvent", "PointerEvent", "KeyboardEvent", "DomRect", "Navigator", "Clipboard", "console"]
 
 [lints]
 workspace = true

@@ -35,8 +35,14 @@
 //! Unloading is ordered and confirmed: stream stopped, core asked to erase
 //! its view and unload, its module seen gone, then the bridge, likewise.
 //!
+//! Every sim the DLLs went into is watched until it exits. An exit that
+//! was a crash (Windows' record, or an abrupt exit just after the HUD moved)
+//! leaves a report under `<app data>/flir/crashes/` ([`crash`]) that the UI
+//! offers to the user.
+//!
 //! The engine thread ends when the last [`FlirEngine`] handle is dropped.
 
+pub mod crash;
 pub mod demand;
 pub mod dlls;
 pub mod env;
@@ -51,7 +57,9 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use base64::Engine as _;
 use demand::{Demand, Release, nose_patience};
 use flir_stream::{Frame, StateReport};
-use infinity_sim_tools_ipc::flir::{FlirDiag, FlirPreview, FlirSettings, FlirState};
+use infinity_sim_tools_ipc::flir::{
+    FlirCrash, FlirDiag, FlirDlls, FlirPreview, FlirSettings, FlirState,
+};
 use tokio::sync::watch;
 use tracing::info;
 
@@ -80,12 +88,22 @@ struct Shared {
     settings: Mutex<FlirSettings>,
     diag: Mutex<FlirDiag>,
     preview: Mutex<Option<Arc<Frame>>>,
+    /// Recent history, for a crash report.
+    timeline: Mutex<crash::Timeline>,
     app_data_dir: PathBuf,
 }
 
 impl Shared {
     fn stopping(&self) -> bool {
         lock(&self.control).shutdown
+    }
+
+    fn note(&self, kind: crash::Kind, detail: impl Into<String>) {
+        lock(&self.timeline).note(kind, detail);
+    }
+
+    fn crashes_dir(&self) -> PathBuf {
+        crash::crashes_dir(&self.app_data_dir)
     }
 }
 
@@ -134,6 +152,7 @@ impl FlirEngine {
                 ..FlirDiag::default()
             }),
             preview: Mutex::new(None),
+            timeline: Mutex::new(crash::Timeline::default()),
             app_data_dir,
         });
         let (tx, rx) = watch::channel(None);
@@ -165,6 +184,7 @@ impl FlirEngine {
 
     /// A gauge is being killed. The last one leaving unloads the DLLs.
     pub fn goodbye(&self, source: &str) {
+        self.shared.note(crash::Kind::Goodbye, source);
         lock(&self.shared.control)
             .demand
             .goodbye(source, Instant::now());
@@ -230,6 +250,11 @@ impl FlirEngine {
         lock(&self.shared.diag).clone()
     }
 
+    /// Where `settings` would take the DLLs from. Blocking (file checks).
+    pub fn dlls(&self, settings: &FlirSettings) -> FlirDlls {
+        dlls::probe(settings, &self.shared.app_data_dir)
+    }
+
     pub fn settings(&self) -> FlirSettings {
         lock(&self.shared.settings).clone()
     }
@@ -243,6 +268,28 @@ impl FlirEngine {
         }
         *lock(&self.shared.settings) = settings;
         Ok(())
+    }
+
+    /// Sim crashes seen while the FLIR was in the sim, newest first.
+    /// Blocking (reads a few small files).
+    pub fn crashes(&self) -> Vec<FlirCrash> {
+        crash::list(&self.shared.crashes_dir())
+    }
+
+    /// A crash report as text. Blocking.
+    pub fn crash_text(&self, id: &str) -> Option<String> {
+        crash::text(&self.shared.crashes_dir(), id)
+    }
+
+    /// A crash report's folder, if `id` names one.
+    pub fn crash_folder(&self, id: &str) -> Option<PathBuf> {
+        crash::folder(&self.shared.crashes_dir(), id)
+    }
+
+    /// Hides a crash notice; the report stays. Blocking.
+    pub fn dismiss_crash(&self, id: &str) -> Result<()> {
+        let dir = self.shared.crashes_dir();
+        crash::dismiss(&dir, id).map_err(|e| FlirError::io(&dir, e))
     }
 
     /// The sender's delivery report for one frame.
@@ -338,9 +385,15 @@ mod worker {
     /// injected DLL) into the manager's log under target `flir::viewports`,
     /// so a tester's one log file carries both sides. The ring holds the
     /// lines since the last drain; one call per tick keeps up with it.
-    fn forward_bridge_logs(sim: &Sim) {
-        for line in sim.drain_logs() {
+    fn forward_bridge_logs(shared: &Shared, sim: &Sim) {
+        let lines = sim.drain_logs();
+        if lines.is_empty() {
+            return;
+        }
+        let mut timeline = lock(&shared.timeline);
+        for line in lines {
             let (seq, tag, msg) = (line.seq, line.tag.as_str(), line.msg.as_str());
+            timeline.sim_log(format!("{} [{seq}] {tag}: {msg}", line.level));
             match line.level {
                 0 => tracing::trace!(target: "flir::viewports", seq, tag, "{msg}"),
                 1 => tracing::debug!(target: "flir::viewports", seq, tag, "{msg}"),
@@ -360,10 +413,37 @@ mod worker {
     const IDLE_POLL: Duration = Duration::from_millis(500);
     const FEET_TO_M: f64 = 0.3048;
 
+    /// What the core's status note starts with once an engine call faulted
+    /// (`ENGINE_FAULT_NOTE` in infinity-viewports' driver; keep in sync).
+    const ENGINE_FAULT_NOTE: &str = "engine fault:";
+    /// What the core's status note starts with once it has turned itself
+    /// off for a reason a fresh injection would only repeat (`DISABLED_NOTE`
+    /// in infinity-viewports' driver; keep in sync). The rest of the note
+    /// says why.
+    const DISABLED_NOTE: &str = "disabled:";
+    /// How long a fresh session ignores a "stopped" nose view. The status
+    /// block can outlive the core that wrote it, and the core just injected
+    /// needs a moment to write its own: acting on the old one would take
+    /// the new core straight out again.
+    const STOPPED_GRACE: Duration = Duration::from_secs(2);
+
     /// How long to wait for a torn-down DLL to leave the sim.
     const UNLOAD_WAIT: Duration = Duration::from_secs(4);
     /// How often a running session checks the DLLs on disk for a rebuild.
     const REBUILD_CHECK: Duration = Duration::from_secs(2);
+    /// How often a watched sim is checked for having exited.
+    const WATCH_POLL: Duration = Duration::from_secs(1);
+    /// A gauge report this recent when the sim vanished: the HUD was
+    /// running (a clean exit kills the gauges first).
+    const GAUGES_ALIVE: Duration = Duration::from_secs(5);
+
+    /// A sim the DLLs went into, watched until it exits.
+    struct Watch {
+        pid: u32,
+        /// The folders of the injected copies (their own logs are there).
+        dll_dirs: Vec<PathBuf>,
+        next_check: Instant,
+    }
 
     struct Session {
         sim: Sim,
@@ -397,7 +477,15 @@ mod worker {
         /// again: the one time the manager re-injected into such a sim
         /// (beta, 20 Nov 2026) the sim crashed to desktop seconds later.
         /// Cleared by the sim exiting (a new pid).
-        quarantined: Option<u32>,
+        quarantined: Option<(u32, Release)>,
+        /// Why the core turned itself off, in its own words, for a sim
+        /// quarantined as [`Release::Disabled`].
+        disabled_why: String,
+        watch: Option<Watch>,
+        /// A gauge wanted a picture last step (for the timeline).
+        was_requested: bool,
+        /// The core's last nose state (for the timeline).
+        last_nose: Option<u16>,
     }
 
     pub(super) fn run(shared: &Shared, tx: &watch::Sender<Option<Arc<Frame>>>) {
@@ -413,6 +501,10 @@ mod worker {
             fps_window: (Instant::now(), 0),
             nose_resets: 0,
             quarantined: None,
+            disabled_why: String::new(),
+            watch: None,
+            was_requested: false,
+            last_nose: None,
         };
         while !shared.stopping() {
             w.step();
@@ -452,7 +544,61 @@ mod worker {
             d.error = error;
         }
 
+        /// Notices a watched sim exiting and has the exit investigated
+        /// (off this thread: Windows' record can take a minute to appear).
+        fn check_watch(&mut self) {
+            let Some(w) = self.watch.as_mut() else {
+                return;
+            };
+            if Instant::now() < w.next_check {
+                return;
+            }
+            w.next_check = Instant::now() + WATCH_POLL;
+            let pid = w.pid;
+            match locate::find_all() {
+                Ok(all) if all.iter().any(|p| p.pid == pid) => return,
+                Ok(_) => {}
+                // Cannot tell: look again later.
+                Err(_) => return,
+            }
+            let Some(w) = self.watch.take() else { return };
+            let gauges_alive = {
+                let c = lock(&self.shared.control);
+                !c.demand.farewell_pending()
+                    && c.demand
+                        .last_report()
+                        .is_some_and(|t| t.elapsed() <= GAUGES_ALIVE)
+            };
+            self.shared
+                .note(crash::Kind::Warn, format!("sim pid {pid} exited"));
+            let (timeline, sim_log) = lock(&self.shared.timeline).snapshot();
+            let ctx = crash::Context {
+                pid,
+                vanished_at: SystemTime::now(),
+                gauges_alive,
+                timeline,
+                sim_log,
+                diag: format!("{:#?}", lock(&self.shared.diag)),
+                settings: format!("{:#?}", lock(&self.shared.settings)),
+                dll_dirs: w.dll_dirs,
+            };
+            warn!(
+                pid,
+                gauges_alive, "flir: the sim exited; checking whether it crashed"
+            );
+            let dir = self.shared.crashes_dir();
+            let spawned = std::thread::Builder::new()
+                .name("flir-crash".into())
+                .spawn(move || {
+                    crash::investigate(ctx, &dir);
+                });
+            if let Err(e) = spawned {
+                warn!(error = %e, "flir: crash check not started");
+            }
+        }
+
         fn step(&mut self) {
+            self.check_watch();
             let now = Instant::now();
             let (request, release, sources) = {
                 let mut c = lock(&self.shared.control);
@@ -472,6 +618,16 @@ mod worker {
                 let mut d = lock(&self.shared.diag);
                 d.requested = request.is_some();
                 d.sources = sources;
+            }
+            if request.is_some() != self.was_requested {
+                self.was_requested = request.is_some();
+                match &request {
+                    Some(r) => self.shared.note(
+                        crash::Kind::HudLowered,
+                        format!("{} wants {}px", r.source, r.size),
+                    ),
+                    None => self.shared.note(crash::Kind::HudStowed, ""),
+                }
             }
             if let Some(reason) = release {
                 self.release(reason);
@@ -533,7 +689,7 @@ mod worker {
             // The bridge's last words (teardown, or what it saw before the
             // sim died) are still in the mapping: log them before it goes.
             if let Some(s) = &session {
-                forward_bridge_logs(&s.sim);
+                forward_bridge_logs(self.shared, &s.sim);
             }
             {
                 let mut d = lock(&self.shared.diag);
@@ -604,8 +760,21 @@ mod worker {
                 drop(sim);
                 wait_gone(pid, dlls::BRIDGE_DLL)
             };
-            if reason == Release::Stalled || !bridge_gone {
-                self.quarantined = Some(pid);
+            if reason == Release::EngineFault {
+                self.quarantined = Some((pid, reason));
+                warn!(
+                    pid,
+                    "flir: an engine call faulted in this sim; FLIR disabled until the sim restarts"
+                );
+            } else if reason == Release::Disabled {
+                self.quarantined = Some((pid, reason));
+                warn!(
+                    pid,
+                    why = %self.disabled_why,
+                    "flir: the nose camera turned itself off in this sim; FLIR disabled until the sim restarts"
+                );
+            } else if reason == Release::Stalled || !bridge_gone {
+                self.quarantined = Some((pid, Release::Stalled));
                 warn!(
                     pid,
                     "flir: the viewports bridge is stuck in this sim; FLIR disabled until the sim restarts"
@@ -626,6 +795,11 @@ mod worker {
 
         fn released(&mut self, reason: Release, outcome: &str) {
             info!(reason = reason.describe(), outcome, "flir: released");
+            self.shared.note(
+                crash::Kind::Release,
+                format!("{}: {outcome}", reason.describe()),
+            );
+            self.last_nose = None;
             self.pipeline.reset();
             self.next_attach = Instant::now();
             *lock(&self.shared.preview) = None;
@@ -634,6 +808,8 @@ mod worker {
             d.pid = None;
             d.injected = false;
             d.camera = "-".into();
+            // The next session's core writes its own.
+            d.camera_note.clear();
             d.stream_fps = 0.0;
             d.nose.clear();
             d.nose_losses = 0;
@@ -650,15 +826,10 @@ mod worker {
             self.next_attach = Instant::now() + ATTACH_RETRY;
             self.set_state(FlirState::Attaching, None);
             let settings = lock(&self.shared.settings).clone();
-            let dir = &self.shared.app_data_dir;
-            fn configured(p: &Option<String>) -> Option<&Path> {
-                p.as_deref().map(Path::new)
-            }
-            let paths = dlls::resolve(configured(&settings.bridge_dll), dlls::BRIDGE_DLL, dir)
-                .and_then(|b| {
-                    dlls::resolve(configured(&settings.core_dll), dlls::CORE_DLL, dir)
-                        .map(|c| (b, c))
-                });
+            let paths = match dlls::resolve_both(&settings, &self.shared.app_data_dir) {
+                (Ok(b), Ok(c)) => Ok((b, c)),
+                (Err(e), _) | (_, Err(e)) => Err(e),
+            };
             let (bridge_src, core_src) = match paths {
                 Ok(p) => p,
                 Err(e) => {
@@ -677,21 +848,34 @@ mod worker {
             };
             let pid = proc.pid;
             match self.quarantined {
-                Some(q) if q == pid => {
-                    self.set_state(
-                        FlirState::Error,
-                        Some(
-                            "FLIR unavailable: its bridge stopped responding in this sim session.                              Restart the sim to use it again."
-                                .into(),
-                        ),
-                    );
+                Some((q, why)) if q == pid => {
+                    let what = match why {
+                        Release::EngineFault => {
+                            "the sim faulted while the FLIR camera was calling it"
+                        }
+                        Release::Disabled => "the nose camera turned itself off",
+                        _ => "its bridge stopped responding",
+                    };
+                    // A restart does not help where the core says the sim
+                    // build itself is the reason, so its words go first.
+                    let message = if why == Release::Disabled {
+                        format!(
+                            "FLIR unavailable: {what} ({}). It stays off until the sim is restarted.",
+                            self.disabled_why
+                        )
+                    } else {
+                        format!(
+                            "FLIR unavailable: {what} in this sim session. Restart the sim to use it again."
+                        )
+                    };
+                    self.set_state(FlirState::Error, Some(message));
                     return false;
                 }
                 Some(_) => self.quarantined = None,
                 None => {}
             }
 
-            let root = shadow::root(dir);
+            let root = shadow::root(&self.shared.app_data_dir);
             let staged = shadow::stage(&bridge_src, &root)
                 .and_then(|b| shadow::stage(&core_src, &root).map(|c| (b, c)));
             let (bridge, core) = match staged {
@@ -714,6 +898,39 @@ mod worker {
                 self.next_attach = Instant::now();
                 return false;
             }
+
+            // From here on the sim holds (or is about to hold) our DLLs:
+            // watch it until it exits.
+            if self.watch.as_ref().is_none_or(|w| w.pid != pid) {
+                self.watch = Some(Watch {
+                    pid,
+                    dll_dirs: Vec::new(),
+                    next_check: Instant::now() + WATCH_POLL,
+                });
+            }
+            if let Some(w) = self.watch.as_mut() {
+                for dir in [bridge.parent(), core.parent()].into_iter().flatten() {
+                    if !w.dll_dirs.iter().any(|d| d == dir) {
+                        w.dll_dirs.push(dir.to_path_buf());
+                    }
+                }
+            }
+            self.shared.note(
+                crash::Kind::Attach,
+                format!(
+                    "pid {pid}, bridge {}, core {}",
+                    if bridge_in.is_some() {
+                        "resident"
+                    } else {
+                        "injecting"
+                    },
+                    if core_in.is_some() {
+                        "resident"
+                    } else {
+                        "injecting"
+                    },
+                ),
+            );
 
             let host = match Host::new(HostConfig {
                 bridge_path: bridge.clone(),
@@ -741,11 +958,15 @@ mod worker {
             // Only when absent: a second LoadLibrary of a loaded module is a
             // refcount bump, and the teardown's one FreeLibrary would then
             // leave it loaded and unhooked.
-            if core_in.is_none()
-                && let Err(e) = infinity_viewports_host::inject::inject(pid, &core)
-            {
-                self.set_state(FlirState::Error, Some(format!("inject core: {e}")));
-                return false;
+            if core_in.is_none() {
+                if let Err(e) = infinity_viewports_host::inject::inject(pid, &core) {
+                    self.shared
+                        .note(crash::Kind::Warn, format!("inject core failed: {e}"));
+                    self.set_state(FlirState::Error, Some(format!("inject core: {e}")));
+                    return false;
+                }
+                self.shared
+                    .note(crash::Kind::InjectCore, core.display().to_string());
             }
             let _ = sim.enable(true);
             if let Err(e) = sim.set_stream_source(COLOR_FORMAT, 0) {
@@ -795,6 +1016,7 @@ mod worker {
                 let _ = s.sim.stop_stream();
                 s.streaming = false;
                 info!("flir: stream stopped (no gauge asking)");
+                self.shared.note(crash::Kind::StreamStop, "");
             }
             let mut d = lock(&self.shared.diag);
             if d.state == FlirState::Running {
@@ -851,7 +1073,7 @@ mod worker {
             let Some(s) = self.session.as_mut() else {
                 return;
             };
-            forward_bridge_logs(&s.sim);
+            forward_bridge_logs(self.shared, &s.sim);
 
             // A dead bridge (sim closed or crashed) drops the session.
             if let Ok(st) = s.sim.status() {
@@ -865,6 +1087,7 @@ mod worker {
                 // The sim exited (nothing to unload), or the bridge hung:
                 // take it out so the next attach injects a working one.
                 warn!("flir: bridge heartbeat lost; releasing");
+                self.shared.note(crash::Kind::Warn, "bridge heartbeat lost");
                 self.release(Release::Stalled);
                 return;
             }
@@ -874,6 +1097,7 @@ mod worker {
                     Ok(()) => {
                         s.streaming = true;
                         info!("flir: stream started");
+                        self.shared.note(crash::Kind::StreamStart, "");
                     }
                     Err(e) => {
                         lock(&self.shared.diag).error = Some(format!("start_stream: {e}"));
@@ -915,6 +1139,13 @@ mod worker {
                     ));
                 }
             }
+            // What the core says in this tick. Not the panel's copy of it
+            // (below): that one is the last note read, which is an earlier
+            // moment's while the block cannot be read.
+            let note = camera_label
+                .as_ref()
+                .map(|(_, note)| note.clone())
+                .unwrap_or_default();
             {
                 let mut d = lock(&self.shared.diag);
                 d.pose = pose.valid != 0;
@@ -936,9 +1167,41 @@ mod worker {
                 }
             }
 
+            // The core stopped itself after an engine call faulted: the
+            // engine's state is unknown, so nothing more goes into this sim
+            // (`ENGINE_FAULT_NOTE` in infinity-viewports' driver).
+            if note.starts_with(ENGINE_FAULT_NOTE) {
+                warn!(%note, "flir: the core reports a faulted engine call; releasing");
+                self.shared.note(crash::Kind::Warn, note);
+                self.release(Release::EngineFault);
+                return;
+            }
+            // The core turned itself off for a reason that holds for the
+            // whole sim session (`DISABLED_NOTE` in the driver): a fresh
+            // one would stop the same way, so none goes in.
+            if let Some(why) = note.strip_prefix(DISABLED_NOTE) {
+                self.disabled_why = why.trim().to_string();
+                warn!(%note, "flir: the core turned itself off; releasing");
+                self.shared.note(crash::Kind::Warn, note.clone());
+                self.release(Release::Disabled);
+                return;
+            }
+
             // The core gets a lost view back by itself; if it cannot, a
             // fresh injection is the last resort. A core that stopped (torn
             // down by someone else) will not make one at all.
+            if let Some((state, losses)) = nose
+                && self.last_nose != Some(state)
+            {
+                self.last_nose = Some(state);
+                self.shared.note(
+                    crash::Kind::Nose,
+                    format!(
+                        "state {state} ({}), losses {losses}",
+                        lock(&self.shared.diag).nose
+                    ),
+                );
+            }
             if let Some((state, _)) = nose {
                 let now = Instant::now();
                 match state {
@@ -946,6 +1209,8 @@ mod worker {
                         s.nose_down_since = None;
                         self.nose_resets = 0;
                     }
+                    // Not this core's word yet ([`STOPPED_GRACE`]).
+                    NOSE_STOPPED if now.duration_since(s.since) < STOPPED_GRACE => {}
                     NOSE_CREATING | NOSE_REACQUIRING | NOSE_STOPPED => {
                         let down = *s.nose_down_since.get_or_insert(now);
                         let patience = if state == NOSE_STOPPED {
@@ -958,6 +1223,10 @@ mod worker {
                                 state,
                                 down_s = now.duration_since(down).as_secs(),
                                 "flir: the nose view is not coming back; re-injecting"
+                            );
+                            self.shared.note(
+                                crash::Kind::Warn,
+                                format!("nose view not coming back (state {state}); re-injecting"),
                             );
                             self.nose_resets = self.nose_resets.saturating_add(1);
                             self.release(Release::NoseLost);
