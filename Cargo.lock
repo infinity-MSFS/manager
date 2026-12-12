@@ -1309,7 +1309,7 @@ dependencies = [
  "libc",
  "option-ext",
  "redox_users",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -1526,7 +1526,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -2677,7 +2677,7 @@ dependencies = [
 
 [[package]]
 name = "infinity-app"
-version = "4.0.21"
+version = "4.0.22"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -2723,7 +2723,7 @@ dependencies = [
 
 [[package]]
 name = "infinity-auth"
-version = "4.0.21"
+version = "4.0.22"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -2742,7 +2742,7 @@ dependencies = [
 
 [[package]]
 name = "infinity-bridge"
-version = "4.0.21"
+version = "4.0.22"
 dependencies = [
  "axum",
  "futures-util",
@@ -2784,7 +2784,7 @@ dependencies = [
 
 [[package]]
 name = "infinity-configurator"
-version = "4.0.21"
+version = "4.0.22"
 dependencies = [
  "infinity-ipc",
  "serde",
@@ -2797,7 +2797,7 @@ dependencies = [
 
 [[package]]
 name = "infinity-depot"
-version = "4.0.21"
+version = "4.0.22"
 dependencies = [
  "blake3",
  "rayon",
@@ -2810,7 +2810,7 @@ dependencies = [
 
 [[package]]
 name = "infinity-efb-server"
-version = "4.0.21"
+version = "4.0.22"
 dependencies = [
  "async-trait",
  "axum",
@@ -2836,7 +2836,7 @@ dependencies = [
 
 [[package]]
 name = "infinity-flir-engine"
-version = "4.0.21"
+version = "4.0.22"
 dependencies = [
  "base64 0.22.1",
  "flir-pipeline",
@@ -2857,7 +2857,7 @@ dependencies = [
 
 [[package]]
 name = "infinity-installer"
-version = "4.0.21"
+version = "4.0.22"
 dependencies = [
  "async-trait",
  "fs4",
@@ -2880,7 +2880,7 @@ dependencies = [
 
 [[package]]
 name = "infinity-ipc"
-version = "4.0.21"
+version = "4.0.22"
 dependencies = [
  "serde",
  "serde_json",
@@ -2900,7 +2900,7 @@ dependencies = [
 
 [[package]]
 name = "infinity-link-server"
-version = "4.0.21"
+version = "4.0.22"
 dependencies = [
  "axum",
  "futures-util",
@@ -2913,7 +2913,7 @@ dependencies = [
 
 [[package]]
 name = "infinity-manager"
-version = "4.0.21"
+version = "4.0.22"
 dependencies = [
  "infinity-app",
  "infinity-navigraph",
@@ -2929,7 +2929,7 @@ dependencies = [
 
 [[package]]
 name = "infinity-manager-ui"
-version = "4.0.21"
+version = "4.0.22"
 dependencies = [
  "console_error_panic_hook",
  "infinity-ipc",
@@ -2949,7 +2949,7 @@ dependencies = [
 
 [[package]]
 name = "infinity-nav-db"
-version = "4.0.21"
+version = "4.0.22"
 dependencies = [
  "infinity-ipc",
  "infinity-sim-paths",
@@ -2963,7 +2963,7 @@ dependencies = [
 
 [[package]]
 name = "infinity-navigraph"
-version = "4.0.21"
+version = "4.0.22"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -2983,7 +2983,7 @@ dependencies = [
 
 [[package]]
 name = "infinity-netdiag"
-version = "4.0.21"
+version = "4.0.22"
 dependencies = [
  "httpdate",
  "reqwest 0.12.28",
@@ -2996,7 +2996,7 @@ dependencies = [
 
 [[package]]
 name = "infinity-persistence"
-version = "4.0.21"
+version = "4.0.22"
 dependencies = [
  "infinity-ipc",
  "serde",
@@ -3008,7 +3008,7 @@ dependencies = [
 
 [[package]]
 name = "infinity-projector"
-version = "4.0.21"
+version = "4.0.22"
 dependencies = [
  "base64 0.22.1",
  "cpal",
@@ -3027,7 +3027,7 @@ dependencies = [
 
 [[package]]
 name = "infinity-providers"
-version = "4.0.21"
+version = "4.0.22"
 dependencies = [
  "async-trait",
  "infinity-ipc",
@@ -3042,7 +3042,7 @@ dependencies = [
 
 [[package]]
 name = "infinity-sim-paths"
-version = "4.0.21"
+version = "4.0.22"
 dependencies = [
  "infinity-ipc",
  "tempfile",
@@ -3051,7 +3051,7 @@ dependencies = [
 
 [[package]]
 name = "infinity-sim-tools"
-version = "4.0.21"
+version = "4.0.22"
 dependencies = [
  "base64 0.22.1",
  "flir-stream",
@@ -3077,7 +3077,7 @@ dependencies = [
 
 [[package]]
 name = "infinity-sim-tools-ipc"
-version = "4.0.21"
+version = "4.0.22"
 dependencies = [
  "infinity-ipc",
  "serde",
@@ -3086,7 +3086,7 @@ dependencies = [
 
 [[package]]
 name = "infinity-sim-watch"
-version = "4.0.21"
+version = "4.0.22"
 dependencies = [
  "infinity-ipc",
  "sysinfo",
@@ -3096,7 +3096,7 @@ dependencies = [
 
 [[package]]
 name = "infinity-simbrief"
-version = "4.0.21"
+version = "4.0.22"
 dependencies = [
  "infinity-ipc",
  "reqwest 0.12.28",
@@ -3110,7 +3110,7 @@ dependencies = [
 
 [[package]]
 name = "infinity-supervisor"
-version = "4.0.21"
+version = "4.0.22"
 dependencies = [
  "infinity-ipc",
  "sha2",
@@ -3122,7 +3122,7 @@ dependencies = [
 
 [[package]]
 name = "infinity-terrain"
-version = "4.0.21"
+version = "4.0.22"
 dependencies = [
  "infinity-ipc",
  "infinity-terrain-radar",
@@ -3150,7 +3150,7 @@ dependencies = [
 [[package]]
 name = "infinity-ui"
 version = "0.1.0"
-source = "git+https://github.com/infinity-MSFS/infinity-ui?rev=a6183e4a7ed11ae0fa4b818972a2b30ddc4ce11c#a6183e4a7ed11ae0fa4b818972a2b30ddc4ce11c"
+source = "git+https://github.com/infinity-MSFS/infinity-ui?rev=cf73d652993c9fb7ce8370fd3a55f6e268aaa31a#cf73d652993c9fb7ce8370fd3a55f6e268aaa31a"
 dependencies = [
  "js-sys",
  "leptos",
@@ -3930,7 +3930,7 @@ dependencies = [
  "png 0.18.1",
  "serde",
  "thiserror 2.0.21",
- "windows-sys 0.61.2",
+ "windows-sys 0.60.2",
 ]
 
 [[package]]
@@ -4076,7 +4076,7 @@ version = "0.50.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7957b9740744892f114936ab4a57b3f487491bbeafaf8083688b16841a4240e5"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -4909,7 +4909,7 @@ checksum = "3d595e54a326bc53c1c197b32d295e14b169e3cfeaa8dc82b529f947fba6bcf5"
 
 [[package]]
 name = "projector-stream"
-version = "4.0.21"
+version = "4.0.22"
 dependencies = [
  "base64 0.22.1",
  "image",
@@ -4987,7 +4987,7 @@ dependencies = [
  "once_cell",
  "socket2",
  "tracing",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -5438,7 +5438,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -6000,7 +6000,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c3d1e2c7f27f8d4cb10542a02c49005dbd6e93095799d6f3be745fae9f8fedd4"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.60.2",
 ]
 
 [[package]]
@@ -6675,10 +6675,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.3",
+ "getrandom 0.3.4",
  "once_cell",
  "rustix",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -7120,7 +7120,7 @@ dependencies = [
  "png 0.18.1",
  "serde",
  "thiserror 2.0.21",
- "windows-sys 0.61.2",
+ "windows-sys 0.60.2",
 ]
 
 [[package]]
@@ -7185,7 +7185,7 @@ checksum = "f2f6fb2847f6742cd76af783a2a2c49e9375d0a111c7bef6f71cd9e738c72d6e"
 dependencies = [
  "memoffset",
  "tempfile",
- "windows-sys 0.61.2",
+ "windows-sys 0.60.2",
 ]
 
 [[package]]
@@ -7698,7 +7698,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -7719,7 +7719,7 @@ dependencies = [
  "objc2-foundation",
  "objc2-quartz-core",
  "raw-window-handle",
- "windows-sys 0.61.2",
+ "windows-sys 0.60.2",
  "windows-version",
 ]
 
@@ -8168,7 +8168,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7d6f32a0ff4a9f6f01231eb2059cc85479330739333e0e58cadf03b6af2cca10"
 dependencies = [
  "cfg-if",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -8256,7 +8256,7 @@ checksum = "e450f9b2ed1dff33c94c12589a87338689467b9c4f5d8a5710bd09a847d2c8a7"
 
 [[package]]
 name = "xtask"
-version = "4.0.21"
+version = "4.0.22"
 dependencies = [
  "serde_json",
 ]

@@ -64,7 +64,7 @@ default-members = [
 ]
 
 [workspace.package]
-version = "4.0.21"
+version = "4.0.22"
 edition = "2024"
 rust-version = "1.96"
 license = "MIT OR Apache-2.0"
@@ -151,7 +151,7 @@ web-sys = "0.3"
 serde-wasm-bindgen = "0.6"
 send_wrapper = "0.6"
 console_error_panic_hook = "0.1"
-infinity-ui = { git = "https://github.com/infinity-MSFS/infinity-ui", rev = "a6183e4a7ed11ae0fa4b818972a2b30ddc4ce11c", default-features = false }
+infinity-ui = { git = "https://github.com/infinity-MSFS/infinity-ui", rev = "cf73d652993c9fb7ce8370fd3a55f6e268aaa31a", default-features = false }
 
 [workspace.lints.rust]
 unsafe_code = "deny"
