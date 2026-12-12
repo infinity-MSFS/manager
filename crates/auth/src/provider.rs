@@ -194,6 +194,15 @@ impl PkceIdentity {
         }
     }
 
+    fn realm(&self) -> IpcResult<&str> {
+        self.cfg.password_realm.as_deref().ok_or_else(|| {
+            IpcError::new(
+                IpcErrorCode::Unsupported,
+                "email sign-in is not configured; continue in the browser",
+            )
+        })
+    }
+
     fn unsaved(&self) -> std::sync::MutexGuard<'_, Option<String>> {
         self.unsaved
             .lock()
@@ -307,6 +316,41 @@ impl IdentityProvider for PkceIdentity {
 
     async fn renew(&self) -> IpcResult<()> {
         self.refresh(true).await.map(drop)
+    }
+
+    fn password_login(&self) -> bool {
+        self.cfg.password_realm.is_some()
+    }
+
+    async fn login_with_password(&self, email: &str, password: &str) -> IpcResult<SessionState> {
+        let realm = self.realm()?;
+        // As in `complete_login`: a refresh of the previous session finishes
+        // first, so it cannot store its token over this one's.
+        let _refreshing = self.refreshing.lock().await;
+        let tokens = wire::password_grant(&self.http, &self.cfg, realm, email.trim(), password)
+            .await
+            .inspect_err(|e| tracing::info!(code = %e.code, "email sign-in refused"))?;
+        let profile = wire::userinfo(&self.http, &self.cfg, &tokens.access_token).await?;
+        let mut state = self.state.lock().await;
+        // A browser sign-in left open is now moot.
+        state.pending = None;
+        self.keep(&tokens);
+        Ok(state.sign_in(tokens, profile))
+    }
+
+    async fn signup(&self, email: &str, password: &str) -> IpcResult<SessionState> {
+        let realm = self.realm()?;
+        wire::signup(&self.http, &self.cfg, realm, email.trim(), password).await?;
+        self.login_with_password(email, password).await
+    }
+
+    async fn request_password_reset(&self, email: &str) -> IpcResult<()> {
+        let realm = self.realm()?;
+        wire::request_password_reset(&self.http, &self.cfg, realm, email.trim()).await
+    }
+
+    async fn cancel_login(&self) {
+        self.state.lock().await.pending = None;
     }
 
     async fn settle(&self) {
@@ -427,8 +471,55 @@ mod tests {
             audience: Some("https://api.example.com".into()),
             redirect_uri: url::Url::parse("infinity-manager://auth/callback").unwrap(),
             scope: AuthConfig::DEFAULT_SCOPE.into(),
+            password_realm: Some("Username-Password-Authentication".into()),
         };
         PkceIdentity::new(cfg, Arc::new(MemoryStore::default())).unwrap()
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn password_login_sends_the_password_realm_grant() {
+        let (token_url, _hits, requests) = recording_token_server();
+        let mut p = provider();
+        p.cfg.endpoints.token = token_url;
+        // Userinfo is unreachable here, so only the grant itself is checked.
+        let _ = p.login_with_password(" pilot@example.com ", "hunter2").await;
+        let requests = requests.lock().unwrap();
+        assert!(requests[0].contains("password-realm"));
+        assert!(requests[0].contains("username=pilot%40example.com"));
+        assert!(requests[0].contains("realm=Username-Password-Authentication"));
+        assert!(requests[0].contains("audience="));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn wrong_password_is_forbidden_with_a_readable_message() {
+        let mut p = provider();
+        p.cfg.endpoints.token = failing_token_server(
+            "403 Forbidden",
+            r#"{"error":"invalid_grant","error_description":"Wrong email or password."}"#,
+        );
+        let err = p.login_with_password("a@b.c", "nope").await.unwrap_err();
+        assert_eq!(err.code, IpcErrorCode::AuthForbidden);
+        assert_eq!(err.message, "Wrong email or password.");
+        assert_eq!(p.session().await, SessionState::SignedOut);
+        // A refused password never touches the stored session.
+        assert_eq!(p.store.load().unwrap(), None);
+    }
+
+    #[tokio::test]
+    async fn without_a_realm_password_login_is_unsupported() {
+        let mut p = provider();
+        p.cfg.password_realm = None;
+        assert!(!p.password_login());
+        let err = p.login_with_password("a@b.c", "x").await.unwrap_err();
+        assert_eq!(err.code, IpcErrorCode::Unsupported);
+    }
+
+    #[tokio::test]
+    async fn cancel_login_drops_the_pending_browser_login() {
+        let p = provider();
+        p.begin_login().await.unwrap();
+        p.cancel_login().await;
+        assert_eq!(p.session().await, SessionState::SignedOut);
     }
 
     #[tokio::test]

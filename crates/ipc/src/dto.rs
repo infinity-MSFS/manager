@@ -42,6 +42,10 @@ pub struct Capabilities {
     /// A Navigraph account can be linked for charts and navdata.
     #[serde(default)]
     pub navigraph: bool,
+    /// Sign-in also takes an email and password inside the app, besides
+    /// the browser.
+    #[serde(default)]
+    pub password_login: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
@@ -85,6 +89,24 @@ pub struct UserProfile {
 impl UserProfile {
     pub fn has_permission(&self, permission: &str) -> bool {
         self.permissions.iter().any(|p| p == permission)
+    }
+}
+
+/// An email and password typed into the app's sign-in form. `Debug`
+/// never prints the password.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PasswordCredentials {
+    pub email: String,
+    pub password: String,
+}
+
+impl std::fmt::Debug for PasswordCredentials {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PasswordCredentials")
+            .field("email", &self.email)
+            .field("password", &"<redacted>")
+            .finish()
     }
 }
 

@@ -6,7 +6,7 @@ use infinity_ipc::dto::{LoginStarted, SessionState};
 use tauri::State;
 use tauri_plugin_opener::OpenerExt;
 
-use super::Out;
+use super::{Args, Out};
 use crate::presets::session_changed;
 use crate::state::AppState;
 
@@ -37,5 +37,53 @@ pub(crate) async fn auth_logout(
 ) -> Out<cmd::AuthLogout> {
     state.providers.identity.logout().await?;
     session_changed(&app, &SessionState::SignedOut);
+    Ok(())
+}
+
+#[tauri::command]
+pub(crate) async fn auth_password_login(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    args: Args<cmd::AuthPasswordLogin>,
+) -> Out<cmd::AuthPasswordLogin> {
+    let session = state
+        .providers
+        .identity
+        .login_with_password(&args.email, &args.password)
+        .await?;
+    session_changed(&app, &session);
+    Ok(session)
+}
+
+#[tauri::command]
+pub(crate) async fn auth_signup(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    args: Args<cmd::AuthSignup>,
+) -> Out<cmd::AuthSignup> {
+    let session = state
+        .providers
+        .identity
+        .signup(&args.email, &args.password)
+        .await?;
+    session_changed(&app, &session);
+    Ok(session)
+}
+
+#[tauri::command]
+pub(crate) async fn auth_request_password_reset(
+    state: State<'_, AppState>,
+    args: Args<cmd::AuthRequestPasswordReset>,
+) -> Out<cmd::AuthRequestPasswordReset> {
+    state.providers.identity.request_password_reset(&args).await
+}
+
+#[tauri::command]
+pub(crate) async fn auth_cancel_login(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> Out<cmd::AuthCancelLogin> {
+    state.providers.identity.cancel_login().await;
+    session_changed(&app, &state.providers.identity.session().await);
     Ok(())
 }

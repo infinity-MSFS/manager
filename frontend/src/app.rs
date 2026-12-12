@@ -106,6 +106,7 @@ fn Chrome() -> impl IntoView {
             <TitleBar />
             <NavBar />
             <pages::FirstRunGate />
+            <pages::LoginModal />
             <main class="min-h-0 flex-1 overflow-y-auto">
                 <Routes fallback=|| view! { <pages::NotFound /> }>
                     <Route path=path!("/") view=pages::Library />

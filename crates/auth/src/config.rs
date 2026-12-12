@@ -10,6 +10,10 @@ pub struct AuthConfig {
     pub audience: Option<String>,
     pub redirect_uri: url::Url,
     pub scope: String,
+    /// The database connection email and password sign-in goes to (Auth0's
+    /// `realm`, e.g. `Username-Password-Authentication`). `None` leaves
+    /// sign-in to the browser only.
+    pub password_realm: Option<String>,
 }
 
 impl AuthConfig {
@@ -22,6 +26,10 @@ pub struct Endpoints {
     pub token: url::Url,
     pub userinfo: url::Url,
     pub revoke: Option<url::Url>,
+    /// Creates an account in [`AuthConfig::password_realm`].
+    pub signup: Option<url::Url>,
+    /// Emails a password reset link.
+    pub change_password: Option<url::Url>,
 }
 
 impl Endpoints {
@@ -37,6 +45,8 @@ impl Endpoints {
             token: at("oauth/token")?,
             userinfo: at("userinfo")?,
             revoke: Some(at("oauth/revoke")?),
+            signup: Some(at("dbconnections/signup")?),
+            change_password: Some(at("dbconnections/change_password")?),
         })
     }
 }

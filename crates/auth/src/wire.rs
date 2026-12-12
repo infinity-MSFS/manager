@@ -96,12 +96,19 @@ async fn token_request(
             (400 | 401 | 403, Some(_)) => IpcErrorCode::AuthForbidden,
             _ => IpcErrorCode::NetworkUnreachable,
         };
-        let reason = oauth.map_or_else(String::new, |e| {
+        let reason = oauth.as_ref().map_or_else(String::new, |e| {
             format!(": {} ({})", e.error, e.error_description)
+        });
+        let (error, description) = oauth.map_or((None, None), |e| {
+            (Some(e.error), Some(e.error_description))
         });
         return Err(
             IpcError::new(code, format!("token endpoint returned {status}{reason}"))
-                .with_details(serde_json::json!({ "body": body })),
+                .with_details(serde_json::json!({
+                    "body": body,
+                    "error": error,
+                    "error_description": description,
+                })),
         );
     }
     let body = resp.bytes().await.map_err(network)?;
@@ -112,6 +119,185 @@ async fn token_request(
         refresh_token: raw.refresh_token,
         expires_at: now() + raw.expires_in,
     })
+}
+
+/// Email and password sign-in against [`AuthConfig::password_realm`]
+/// (Auth0's password-realm grant). Errors carry a message fit to show as
+/// it is; the password is never part of one.
+pub(crate) async fn password_grant(
+    http: &reqwest::Client,
+    cfg: &AuthConfig,
+    realm: &str,
+    email: &str,
+    password: &str,
+) -> IpcResult<Tokens> {
+    let mut form = vec![
+        ("grant_type", PASSWORD_REALM_GRANT),
+        ("client_id", cfg.client_id.as_str()),
+        ("username", email),
+        ("password", password),
+        ("realm", realm),
+        ("scope", cfg.scope.as_str()),
+    ];
+    if let Some(aud) = &cfg.audience {
+        form.push(("audience", aud.as_str()));
+    }
+    token_request(http, cfg, &form, IpcErrorCode::AuthForbidden)
+        .await
+        .map_err(password_error)
+}
+
+const PASSWORD_REALM_GRANT: &str = "http://auth0.com/oauth/grant-type/password-realm";
+
+/// Rewrites a refused password sign-in into words for the sign-in form.
+fn password_error(e: IpcError) -> IpcError {
+    let detail = |key: &str| {
+        e.details
+            .as_ref()
+            .and_then(|d| d.get(key))
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_owned)
+    };
+    let description = detail("error_description").filter(|d| !d.trim().is_empty());
+    let message = match detail("error").as_deref() {
+        Some("invalid_grant") => description.unwrap_or_else(|| WRONG_CREDENTIALS.to_owned()),
+        Some("too_many_attempts") => "Too many sign-in attempts. Check your email for an \
+            unblock link, or try again later."
+            .to_owned(),
+        Some("mfa_required") => "This account uses two-step sign-in. Continue in your \
+            browser instead."
+            .to_owned(),
+        Some("unauthorized_client" | "unsupported_grant_type") => {
+            "Email sign-in isn't available right now. Continue in your browser instead."
+                .to_owned()
+        }
+        Some(_) => description.unwrap_or_else(|| "Sign-in was refused.".to_owned()),
+        None if e.code == IpcErrorCode::RateLimited => {
+            "Too many sign-in attempts. Try again in a minute.".to_owned()
+        }
+        None if e.code == IpcErrorCode::NetworkUnreachable => {
+            "Couldn't reach the sign-in service. Check your connection.".to_owned()
+        }
+        None => return e,
+    };
+    let code = e.code;
+    IpcError::new(code, message).with_details(e.details.unwrap_or_default())
+}
+
+const WRONG_CREDENTIALS: &str = "Wrong email or password.";
+
+/// Creates an account with email and password in the realm's database
+/// connection. Does not sign in.
+pub(crate) async fn signup(
+    http: &reqwest::Client,
+    cfg: &AuthConfig,
+    realm: &str,
+    email: &str,
+    password: &str,
+) -> IpcResult<()> {
+    let endpoint = cfg
+        .endpoints
+        .signup
+        .clone()
+        .ok_or_else(|| IpcError::new(IpcErrorCode::Unsupported, "sign-up is not available"))?;
+    let body = serde_json::json!({
+        "client_id": cfg.client_id,
+        "email": email,
+        "password": password,
+        "connection": realm,
+    });
+    let resp = http
+        .post(endpoint)
+        .json(&body)
+        .send()
+        .await
+        .map_err(network)?;
+    let status = resp.status();
+    if status.is_success() {
+        return Ok(());
+    }
+    let text = resp.text().await.unwrap_or_default();
+    Err(signup_error(status, &text))
+}
+
+fn signup_error(status: reqwest::StatusCode, body: &str) -> IpcError {
+    #[derive(Deserialize, Default)]
+    struct Raw {
+        #[serde(default)]
+        code: String,
+        #[serde(default)]
+        name: String,
+        #[serde(default)]
+        description: serde_json::Value,
+        #[serde(default)]
+        message: String,
+    }
+    if status.as_u16() == 429 {
+        return IpcError::new(
+            IpcErrorCode::RateLimited,
+            "Too many attempts. Try again in a minute.",
+        );
+    }
+    let raw: Raw = serde_json::from_str(body).unwrap_or_default();
+    let message = if raw.code == "invalid_password" || raw.name == "PasswordStrengthError" {
+        "That password is too weak. Use a longer one with a mix of letters, numbers and \
+         symbols."
+            .to_owned()
+    } else if raw.code == "user_exists" || raw.code == "invalid_signup" {
+        "Couldn't create that account. If you already have one, sign in or reset your \
+         password."
+            .to_owned()
+    } else if let Some(d) = raw.description.as_str().filter(|d| !d.trim().is_empty()) {
+        d.to_owned()
+    } else if !raw.message.trim().is_empty() {
+        raw.message
+    } else {
+        format!("Sign-up failed ({status}).")
+    };
+    let code = if status.is_client_error() {
+        IpcErrorCode::ValidationFailed
+    } else {
+        IpcErrorCode::NetworkUnreachable
+    };
+    IpcError::new(code, message).with_details(serde_json::json!({ "code": raw.code }))
+}
+
+/// Asks the identity provider to email a password reset link. It answers
+/// the same whether or not the address has an account.
+pub(crate) async fn request_password_reset(
+    http: &reqwest::Client,
+    cfg: &AuthConfig,
+    realm: &str,
+    email: &str,
+) -> IpcResult<()> {
+    let endpoint = cfg.endpoints.change_password.clone().ok_or_else(|| {
+        IpcError::new(IpcErrorCode::Unsupported, "password reset is not available")
+    })?;
+    let body = serde_json::json!({
+        "client_id": cfg.client_id,
+        "email": email,
+        "connection": realm,
+    });
+    let resp = http
+        .post(endpoint)
+        .json(&body)
+        .send()
+        .await
+        .map_err(network)?;
+    let status = resp.status();
+    if status.is_success() {
+        Ok(())
+    } else if status.as_u16() == 429 {
+        Err(IpcError::new(
+            IpcErrorCode::RateLimited,
+            "Too many attempts. Try again in a minute.",
+        ))
+    } else {
+        Err(IpcError::new(
+            IpcErrorCode::NetworkUnreachable,
+            format!("Couldn't send the reset email ({status})."),
+        ))
+    }
 }
 
 pub(crate) async fn userinfo(
@@ -220,5 +406,51 @@ mod tests {
         let token = format!("h.{payload}.s");
         assert_eq!(token_permissions(&token), ["developer", "channel:beta"]);
         assert!(token_permissions("not-a-jwt").is_empty());
+    }
+
+    fn refused(error: &str, description: &str) -> IpcError {
+        IpcError::new(IpcErrorCode::AuthForbidden, "token endpoint returned 403").with_details(
+            serde_json::json!({ "error": error, "error_description": description }),
+        )
+    }
+
+    #[test]
+    fn password_errors_read_as_sentences() {
+        assert_eq!(
+            password_error(refused("invalid_grant", "")).message,
+            WRONG_CREDENTIALS
+        );
+        assert_eq!(
+            password_error(refused("invalid_grant", "Wrong email or password.")).message,
+            "Wrong email or password."
+        );
+        assert!(
+            password_error(refused("mfa_required", "Multifactor authentication required"))
+                .message
+                .contains("browser")
+        );
+        assert!(
+            password_error(refused("unauthorized_client", "Grant type not allowed"))
+                .message
+                .contains("browser")
+        );
+        let offline = IpcError::new(IpcErrorCode::NetworkUnreachable, "dns error");
+        assert!(password_error(offline).message.contains("connection"));
+    }
+
+    #[test]
+    fn signup_errors_read_as_sentences() {
+        let weak = signup_error(
+            reqwest::StatusCode::BAD_REQUEST,
+            r#"{"name":"PasswordStrengthError","code":"invalid_password","description":{"rules":[]}}"#,
+        );
+        assert!(weak.message.contains("too weak"));
+        let taken = signup_error(
+            reqwest::StatusCode::BAD_REQUEST,
+            r#"{"code":"invalid_signup","description":"Invalid sign up"}"#,
+        );
+        assert!(taken.message.contains("already have one"));
+        let limited = signup_error(reqwest::StatusCode::TOO_MANY_REQUESTS, "");
+        assert_eq!(limited.code, IpcErrorCode::RateLimited);
     }
 }

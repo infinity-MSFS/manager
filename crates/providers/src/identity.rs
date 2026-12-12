@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 use async_trait::async_trait;
-use infinity_ipc::IpcResult;
+use infinity_ipc::{IpcError, IpcErrorCode, IpcResult};
 use infinity_ipc::dto::SessionState;
 
 #[async_trait]
@@ -30,6 +30,33 @@ pub trait IdentityProvider: Send + Sync + std::fmt::Debug {
     /// process exits: one cut off after the identity provider answered
     /// loses the rotated token, and with it the session.
     async fn settle(&self) {}
+
+    /// Whether this identity takes an email and password in the app, as
+    /// well as the browser sign-in.
+    fn password_login(&self) -> bool {
+        false
+    }
+    /// Signs in with an email and password without leaving the app.
+    async fn login_with_password(&self, _email: &str, _password: &str) -> IpcResult<SessionState> {
+        Err(unsupported("email sign-in"))
+    }
+    /// Creates an account, then signs in to it.
+    async fn signup(&self, _email: &str, _password: &str) -> IpcResult<SessionState> {
+        Err(unsupported("sign-up"))
+    }
+    /// Emails a password reset link to `email`.
+    async fn request_password_reset(&self, _email: &str) -> IpcResult<()> {
+        Err(unsupported("password reset"))
+    }
+    /// Abandons a browser sign-in that has not come back yet.
+    async fn cancel_login(&self) {}
+}
+
+fn unsupported(what: &str) -> IpcError {
+    IpcError::new(
+        IpcErrorCode::Unsupported,
+        format!("{what} is not available in this build"),
+    )
 }
 
 #[derive(Clone)]

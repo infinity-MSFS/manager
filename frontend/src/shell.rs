@@ -338,12 +338,11 @@ fn AccountControls() -> impl IntoView {
             }
             .into_any(),
             _ => {
-                let navigate = navigate.clone();
                 view! {
                     <Button
                         variant=Variant::Solid
                         icon=icons::LOG_IN
-                        on_click=Callback::new(move |()| navigate(routes::LOGIN, Default::default()))
+                        on_click=Callback::new(move |()| app.login_open.set(true))
                     >
                         "Sign In"
                     </Button>

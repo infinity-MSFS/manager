@@ -66,6 +66,7 @@ impl Providers {
             drm: self.sim_services.iter().any(|s| s.provides_drm()),
             channels: self.channels.clone(),
             navigraph: self.navigraph.is_some(),
+            password_login: self.identity.password_login(),
         }
     }
 }

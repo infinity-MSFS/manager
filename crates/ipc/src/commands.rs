@@ -40,6 +40,15 @@ define_commands! {
     /// [`crate::events::SessionChanged`].
     auth_begin_login => AuthBeginLogin(()) -> dto::LoginStarted;
     auth_logout => AuthLogout(()) -> ();
+    /// Signs in with an email and password without leaving the app. Also
+    /// broadcast as [`crate::events::SessionChanged`].
+    auth_password_login => AuthPasswordLogin(dto::PasswordCredentials) -> dto::SessionState;
+    /// Creates an account with an email and password, then signs in.
+    auth_signup => AuthSignup(dto::PasswordCredentials) -> dto::SessionState;
+    /// Emails a password reset link to the address.
+    auth_request_password_reset => AuthRequestPasswordReset(String) -> ();
+    /// Abandons a browser sign-in that has not come back yet.
+    auth_cancel_login => AuthCancelLogin(()) -> ();
 
     prefs_load => PrefsLoad(()) -> dto::Preferences;
     /// Saves and broadcasts [`crate::events::PreferencesChanged`].

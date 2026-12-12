@@ -29,6 +29,8 @@ pub struct AppState {
     pub installed: RwSignal<Vec<InstalledPackage>>,
     /// What the account owns. `None` without a store or before sign-in.
     pub entitlements: RwSignal<Option<EntitlementsResponse>>,
+    /// The sign-in modal is showing. Anything may open it.
+    pub login_open: RwSignal<bool>,
 }
 
 impl AppState {
@@ -42,6 +44,7 @@ impl AppState {
             jobs: RwSignal::new(BTreeMap::new()),
             installed: RwSignal::new(Vec::new()),
             entitlements: RwSignal::new(None),
+            login_open: RwSignal::new(false),
         }
     }
 
