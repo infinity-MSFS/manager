@@ -10,6 +10,7 @@ pub mod editorial;
 pub mod ext;
 pub mod ipc;
 pub mod markdown;
+pub mod mods;
 mod navdata;
 pub mod notices;
 mod pages;
