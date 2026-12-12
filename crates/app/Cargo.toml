@@ -33,7 +33,7 @@ futures-util = "0.3"
 keyring = { version = "3", features = ["windows-native", "apple-native", "sync-secret-service"] }
 reqwest = { workspace = true }
 pdfium-render = "0.8"
-image = { version = "0.25", default-features = false, features = ["jpeg"] }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 infinity-sim-paths = { workspace = true }
 infinity-sim-watch = { workspace = true }
 serde = { workspace = true }

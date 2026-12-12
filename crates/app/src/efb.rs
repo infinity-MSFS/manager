@@ -11,8 +11,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use infinity_bridge::BridgeManager;
 use infinity_efb_server::charts::{
-    ChartEntry, ChartImage, ChartProvider, ChartSource, EnrouteLayer, EnrouteSet, SourceState,
-    TileTheme, codes,
+    ChartEntry, ChartImage, ChartProvider, ChartSource, EnrouteSet, SourceState, TileTheme, codes,
 };
 use infinity_efb_server::sources::{AviationWeather, FileBindStore, FileCtlStore, PublicTiles, navigraph_entries};
 use infinity_efb_server::{
@@ -30,6 +29,7 @@ use tauri::Manager;
 use tokio::sync::Mutex;
 
 use crate::commands::navigraph::NavigraphState;
+use crate::efb_enroute::{enroute_set, faa_chart, faa_night};
 use crate::events::emit;
 
 const PAIRING_KEY: &str = "efb-pairing-secret";
@@ -310,18 +310,6 @@ struct NavigraphCharts(tauri::AppHandle);
 /// What the EFB credits under every Navigraph chart.
 const NAVIGRAPH_ATTRIBUTION: &str = "Charts \u{a9} Navigraph. Not for real-world navigation.";
 
-/// Navigraph's enroute tile sets (developers.navigraph.com, "Enroute
-/// Charts"), `(id, name)`: the tile server's layer is `{id}.{day|night}`.
-/// High airways first, as an airliner's chart.
-const NAVIGRAPH_ENROUTE: [(&str, &str); 4] = [
-    ("ifr.hi", "IFR High"),
-    ("ifr.lo", "IFR Low"),
-    ("vfr", "VFR"),
-    ("world", "World"),
-];
-/// "18 being the deepest zoom level" (the same page).
-const NAVIGRAPH_ENROUTE_MAX_ZOOM: u8 = 18;
-
 /// What the EFB says when the link has airport charts and no enroute ones.
 const NAVIGRAPH_RELINK_FOR_ENROUTE: &str = "Enroute charts need a new Navigraph link. Link the \
      account again in Infinity Manager, under Settings > Integrations.";
@@ -411,16 +399,7 @@ impl ChartProvider for NavigraphCharts {
     }
 
     fn enroute(&self) -> Option<EnrouteSet> {
-        Some(EnrouteSet {
-            layers: NAVIGRAPH_ENROUTE
-                .iter()
-                .map(|(id, name)| EnrouteLayer {
-                    id: (*id).into(),
-                    name: (*name).into(),
-                })
-                .collect(),
-            max_zoom: NAVIGRAPH_ENROUTE_MAX_ZOOM,
-        })
+        Some(enroute_set())
     }
 
     async fn enroute_status(&self) -> SourceState {
@@ -450,11 +429,26 @@ impl ChartProvider for NavigraphCharts {
         x: u32,
         y: u32,
     ) -> Result<ChartImage, ProviderError> {
-        let bytes = self
-            .account()?
-            .tile_bytes(&format!("{layer}.{}", theme.as_str()), z, x, y)
-            .await
-            .map_err(nav_error)?;
+        let account = self.account()?;
+        let bytes = match faa_chart(layer) {
+            // The FAA prints one chart; its night tile is recoloured here.
+            Some(chart) => {
+                let day = account
+                    .faa_tile_bytes(chart, z, x, y)
+                    .await
+                    .map_err(nav_error)?;
+                match theme {
+                    TileTheme::Day => day,
+                    TileTheme::Night => tokio::task::spawn_blocking(move || faa_night(chart, day))
+                        .await
+                        .map_err(|e| ProviderError::new("internal", e.to_string()))?,
+                }
+            }
+            None => account
+                .tile_bytes(&format!("{layer}.{}", theme.as_str()), z, x, y)
+                .await
+                .map_err(nav_error)?,
+        };
         Ok(ChartImage {
             content_type: sniff_image(&bytes),
             bytes,

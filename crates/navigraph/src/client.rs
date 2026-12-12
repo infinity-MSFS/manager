@@ -38,7 +38,11 @@ const USER_AGENT: &str = concat!("infinity-manager/", env!("CARGO_PKG_VERSION"))
 pub struct Endpoints {
     pub identity: Url,
     pub api: Url,
+    /// Navigraph's own enroute charts, drawn from Jeppesen data.
     pub tiles: Url,
+    /// The FAA's charts, which Navigraph serves from a host of their own
+    /// behind the same cookies ([`FaaChart`]).
+    pub faa_tiles: Url,
 }
 
 impl Endpoints {
@@ -48,15 +52,53 @@ impl Endpoints {
             identity: parse("https://identity.api.navigraph.com")?,
             api: parse("https://api.navigraph.com")?,
             tiles: parse("https://enroute-bitmap.charts.api-v2.navigraph.com")?,
+            faa_tiles: parse("https://enroute.charts.api-v2.navigraph.com")?,
         })
     }
 
-    /// All three services on one base, for tests and proxies.
+    /// Every service on one base, for tests and proxies.
     pub fn single(base: Url) -> Self {
         Self {
             identity: base.clone(),
             api: base.clone(),
-            tiles: base,
+            tiles: base.clone(),
+            faa_tiles: base,
+        }
+    }
+}
+
+/// An FAA chart series Navigraph serves as map tiles. The enroute-charts
+/// page of developers.navigraph.com does not list them; the paths and each
+/// series' deepest zoom are the ones Navigraph's own SDK asks for
+/// (`@navigraph/leaflet`, `NavigraphTileLayer`: `/FAA/{VFR|IFRL|IFRH}/
+/// {z}/{x}/{y}.png`, `maxNativeZoom` 11, 10 and 9). They cover the FAA's
+/// charted area, the United States, and nowhere else.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum FaaChart {
+    /// VFR sectionals.
+    Vfr,
+    /// IFR enroute low altitude.
+    IfrLow,
+    /// IFR enroute high altitude.
+    IfrHigh,
+}
+
+impl FaaChart {
+    /// The series' path segment on the tile server.
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::Vfr => "VFR",
+            Self::IfrLow => "IFRL",
+            Self::IfrHigh => "IFRH",
+        }
+    }
+
+    /// The deepest zoom the series has tiles for.
+    pub fn max_zoom(self) -> u8 {
+        match self {
+            Self::Vfr => 11,
+            Self::IfrLow => 10,
+            Self::IfrHigh => 9,
         }
     }
 }
@@ -383,6 +425,28 @@ impl NavigraphClient {
     ) -> Result<Vec<u8>> {
         let (z, x, y) = (z.to_string(), x.to_string(), format!("{y}.png"));
         let url = endpoint(&self.endpoints.tiles, &["styles", layer, &z, &x, &y])?;
+        self.tile_at(cookies, url).await
+    }
+
+    /// One tile of an FAA chart series. There is one rendering of each: the
+    /// FAA prints no night chart.
+    pub async fn faa_tile_bytes(
+        &self,
+        cookies: &TileCookies,
+        chart: FaaChart,
+        z: u8,
+        x: u32,
+        y: u32,
+    ) -> Result<Vec<u8>> {
+        let (z, x, y) = (z.to_string(), x.to_string(), format!("{y}.png"));
+        let url = endpoint(
+            &self.endpoints.faa_tiles,
+            &["FAA", chart.code(), &z, &x, &y],
+        )?;
+        self.tile_at(cookies, url).await
+    }
+
+    async fn tile_at(&self, cookies: &TileCookies, url: Url) -> Result<Vec<u8>> {
         let resp = self
             .http
             .get(url)

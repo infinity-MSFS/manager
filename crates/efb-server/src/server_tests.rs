@@ -888,10 +888,7 @@ mod charts_lease {
         }
         fn enroute(&self) -> Option<EnrouteSet> {
             Some(EnrouteSet {
-                layers: vec![EnrouteLayer {
-                    id: "ifr.lo".into(),
-                    name: "IFR Low".into(),
-                }],
+                layers: vec![EnrouteLayer::new("ifr.lo", "IFR Low")],
                 max_zoom: 12,
             })
         }

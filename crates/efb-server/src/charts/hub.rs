@@ -201,9 +201,10 @@ impl ChartsHub {
 
     /// `{ access, sources: [{ id, name, attribution, state, message?,
     /// enroute? }] }`, sent as `charts.info`, where `enroute` is `{ layers:
-    /// [{ id, name }], max_zoom, state, message? }` for a source that has
-    /// enroute charts. Answered while locked too: the EFB needs the reason,
-    /// and a source's link state is not licensed content.
+    /// [{ id, name, group?, max_zoom?, attribution? }], max_zoom, state,
+    /// message? }` for a source that has enroute charts. Answered while
+    /// locked too: the EFB needs the reason, and a source's link state is
+    /// not licensed content.
     pub(crate) async fn info(&self) -> Value {
         let mut sources = Vec::with_capacity(self.sources.len());
         for s in &self.sources {
@@ -382,11 +383,11 @@ impl ChartsHub {
         let set = provider
             .enroute()
             .ok_or_else(|| unknown("this chart source has no enroute charts"))?;
-        if !set.has_layer(layer) {
+        let Some(listed) = set.layer(layer) else {
             return Err(unknown("no such enroute layer"));
-        }
+        };
         let theme = TileTheme::parse(theme).ok_or_else(|| unknown("no such theme"))?;
-        if !valid_tile(z, x, y, set.max_zoom) {
+        if !valid_tile(z, x, y, set.max_zoom_of(listed)) {
             return Err(ProviderError::new(codes::BAD_TILE, "no such tile"));
         }
         let key: ImageKey = (
@@ -586,10 +587,12 @@ mod tests {
         }
         fn enroute(&self) -> Option<EnrouteSet> {
             Some(EnrouteSet {
-                layers: vec![EnrouteLayer {
-                    id: "ifr.hi".into(),
-                    name: "IFR High".into(),
-                }],
+                layers: vec![
+                    EnrouteLayer::new("ifr.hi", "IFR High"),
+                    EnrouteLayer::new("faa.ifr.hi", "IFR High")
+                        .in_group("FAA")
+                        .with_max_zoom(4),
+                ],
                 max_zoom: 10,
             })
         }
@@ -734,6 +737,8 @@ mod tests {
             ("ifr.hi", "dusk", at, codes::UNKNOWN_IMAGE),
             ("ifr.hi", "day", (3, 8, 0), codes::BAD_TILE),
             ("ifr.hi", "day", (11, 0, 0), codes::BAD_TILE),
+            // A layer that stops short of its set stops the route there too.
+            ("faa.ifr.hi", "day", (5, 0, 0), codes::BAD_TILE),
         ] {
             assert_eq!(
                 hub.tile("test", layer, theme, at).await.unwrap_err().code,
@@ -749,6 +754,16 @@ mod tests {
             codes::UNKNOWN_SOURCE
         );
         assert_eq!(source.tile_calls.load(Ordering::SeqCst), 0);
+        assert_eq!(
+            hub.tile("test", "faa.ifr.hi", "day", (4, 15, 15))
+                .await
+                .unwrap()
+                .bytes,
+            b"faa.ifr.hi.day/4/15/15",
+            "its own deepest zoom is served"
+        );
+        hub.purge().await;
+        source.tile_calls.store(0, Ordering::SeqCst);
 
         // The panel and a tablet on the same tile share one download.
         let (a, b) = tokio::join!(
@@ -786,6 +801,10 @@ mod tests {
         let enroute = &info["sources"][0]["enroute"];
         assert_eq!(enroute["layers"][0]["id"], "ifr.hi");
         assert_eq!(enroute["layers"][0]["name"], "IFR High");
+        assert!(enroute["layers"][0].get("group").is_none());
+        assert_eq!(enroute["layers"][1]["id"], "faa.ifr.hi");
+        assert_eq!(enroute["layers"][1]["group"], "FAA");
+        assert_eq!(enroute["layers"][1]["max_zoom"], 4);
         assert_eq!(enroute["max_zoom"], 10);
         assert_eq!(enroute["state"], "ready");
     }

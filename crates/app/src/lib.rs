@@ -8,6 +8,7 @@ mod deep_link;
 mod efb;
 mod efb_browser;
 mod efb_docs;
+mod efb_enroute;
 mod efb_presence;
 mod equipment;
 mod events;

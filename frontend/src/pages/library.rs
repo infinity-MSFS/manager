@@ -14,6 +14,7 @@ use super::{ErrorNote, Page};
 use crate::editorial::{EYEBROW, HeaderStat, HoverRule, PageHead};
 use crate::ipc;
 use crate::markdown::Markdown;
+use crate::navdata::{NavdataNotice, installed_cycle, use_navdata};
 use crate::routes;
 use crate::state::use_app;
 
@@ -472,6 +473,7 @@ fn ProductRow(index: usize, product: Product, channel: Channel) -> impl IntoView
     };
     let installed = app.installed_package(product.id.clone());
     let id = StoredValue::new(product.id.clone());
+    let airac = installed_cycle(use_navdata(), id);
     // The name the account sees, followed live (`AppState::product_name`).
     let named = StoredValue::new(product.clone());
     let shown_name = move || named.with_value(|p| app.product_name(p));
@@ -593,6 +595,7 @@ fn ProductRow(index: usize, product: Product, channel: Channel) -> impl IntoView
                 <p class="mt-1 mb-4 text-sm font-light text-white/45">
                     {format!("{} · v{}", product.vendor, product.version)}
                     {move || size.get().flatten().map(|b| format!(" · {} on disk", human_bytes(b)))}
+                    {airac}
                 </p>
                 {product
                     .description
@@ -611,6 +614,7 @@ fn ProductRow(index: usize, product: Product, channel: Channel) -> impl IntoView
                     channel=channel
                     coming_soon=product.coming_soon
                 />
+                <NavdataNotice product_id=product.id.clone() />
                 <div class="mt-4 flex flex-wrap gap-2">{configure}{liveries}{actions}</div>
                 {move || {
                     changelog

@@ -217,7 +217,47 @@ pub struct ChartImage {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct EnrouteLayer {
     pub id: String,
+    /// What the EFB calls it among its group's layers (`IFR High`).
     pub name: String,
+    /// The chart family it belongs to (`Jeppesen`, `FAA`). Where a source's
+    /// layers name more than one, the EFB offers the families first and
+    /// then the layers of the one picked. `None` for a source with one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
+    /// Its own deepest zoom, where that is shallower than the set's.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_zoom: Option<u8>,
+    /// Its own credit line, drawn in place of the source's.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub attribution: Option<String>,
+}
+
+impl EnrouteLayer {
+    /// A layer of a source with one chart family, as deep as its set.
+    pub fn new(id: impl Into<String>, name: impl Into<String>) -> Self {
+        Self {
+            id: id.into(),
+            name: name.into(),
+            group: None,
+            max_zoom: None,
+            attribution: None,
+        }
+    }
+
+    pub fn in_group(mut self, group: impl Into<String>) -> Self {
+        self.group = Some(group.into());
+        self
+    }
+
+    pub fn with_max_zoom(mut self, max_zoom: u8) -> Self {
+        self.max_zoom = Some(max_zoom);
+        self
+    }
+
+    pub fn with_attribution(mut self, attribution: impl Into<String>) -> Self {
+        self.attribution = Some(attribution.into());
+        self
+    }
 }
 
 /// The enroute charts a source serves: web-mercator (slippy-map) tiles,
@@ -227,13 +267,21 @@ pub struct EnrouteSet {
     /// In the order the EFB offers them, the default first.
     pub layers: Vec<EnrouteLayer>,
     /// The deepest zoom the source has tiles for; 0 is the whole world in
-    /// one tile.
+    /// one tile. A layer may stop short of it ([`EnrouteLayer::max_zoom`]).
     pub max_zoom: u8,
 }
 
 impl EnrouteSet {
-    pub fn has_layer(&self, id: &str) -> bool {
-        self.layers.iter().any(|l| l.id == id)
+    pub fn layer(&self, id: &str) -> Option<&EnrouteLayer> {
+        self.layers.iter().find(|l| l.id == id)
+    }
+
+    /// The deepest zoom `layer` has tiles for: its own, never past the
+    /// set's.
+    pub fn max_zoom_of(&self, layer: &EnrouteLayer) -> u8 {
+        layer
+            .max_zoom
+            .map_or(self.max_zoom, |z| z.min(self.max_zoom))
     }
 }
 
@@ -376,6 +424,44 @@ mod tests {
         assert_eq!(TileTheme::parse("night"), Some(TileTheme::Night));
         assert_eq!(TileTheme::parse("Night"), None);
         assert_eq!(TileTheme::Day.as_str(), "day");
+    }
+
+    #[test]
+    fn a_layer_is_no_deeper_than_its_set_and_says_only_what_it_has() {
+        let plain = EnrouteLayer::new("ifr.hi", "IFR High");
+        let faa = EnrouteLayer::new("faa.ifr.hi", "IFR High")
+            .in_group("FAA")
+            .with_max_zoom(9)
+            .with_attribution("FAA charts");
+        let set = EnrouteSet {
+            layers: vec![
+                plain.clone(),
+                faa.clone(),
+                EnrouteLayer::new("deep", "Deep").with_max_zoom(30),
+            ],
+            max_zoom: 18,
+        };
+        assert_eq!(set.layer("faa.ifr.hi"), Some(&faa));
+        assert_eq!(set.layer("nope"), None);
+        assert_eq!(set.max_zoom_of(&plain), 18);
+        assert_eq!(set.max_zoom_of(&faa), 9);
+        assert_eq!(
+            set.layer("deep").map(|l| set.max_zoom_of(l)),
+            Some(18),
+            "never past the set's"
+        );
+        // An EFB older than the fields reads a plain layer as it always did.
+        assert_eq!(
+            serde_json::to_value(&plain).ok(),
+            Some(serde_json::json!({ "id": "ifr.hi", "name": "IFR High" }))
+        );
+        assert_eq!(
+            serde_json::to_value(&faa).ok(),
+            Some(serde_json::json!({
+                "id": "faa.ifr.hi", "name": "IFR High", "group": "FAA",
+                "max_zoom": 9, "attribution": "FAA charts",
+            }))
+        );
     }
 
     #[test]

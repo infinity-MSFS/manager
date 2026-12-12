@@ -9,7 +9,7 @@ use std::sync::Arc;
 use tokio::sync::Mutex;
 
 use crate::client::{
-    DeviceAuth, NavigraphClient, Pkce, Poll, SCOPES, SCOPES_WITHOUT_TILES, TileCookies,
+    DeviceAuth, FaaChart, NavigraphClient, Pkce, Poll, SCOPES, SCOPES_WITHOUT_TILES, TileCookies,
     token_scopes,
 };
 use crate::error::{NavigraphError, Result};
@@ -255,5 +255,14 @@ impl Navigraph {
             return Err(NavigraphError::NoTileAccess);
         }
         self.client.tile_bytes(&cookies, layer, z, x, y).await
+    }
+
+    /// One tile of an FAA chart series, under the same cookies.
+    pub async fn faa_tile_bytes(&self, chart: FaaChart, z: u8, x: u32, y: u32) -> Result<Vec<u8>> {
+        let cookies = self.tile_cookies().await?;
+        if !cookies.is_complete() {
+            return Err(NavigraphError::NoTileAccess);
+        }
+        self.client.faa_tile_bytes(&cookies, chart, z, x, y).await
     }
 }

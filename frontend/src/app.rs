@@ -20,6 +20,7 @@ pub(crate) fn App(extensions: Extensions) -> impl IntoView {
     provide_app_state();
     theme::provide(use_app().prefs);
     ext::provide(extensions);
+    crate::navdata::provide();
     let notices = notices::provide();
     notices::listen(notices);
 

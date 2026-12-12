@@ -102,6 +102,10 @@ pub async fn install_navdata(
         .map_err(|e| NavigraphError::Internal(format!("extract worker: {e}")))??;
 
     progress(NavdataProgress::Finalizing);
+    let staging = paths.staging.clone();
+    tokio::task::spawn_blocking(move || name_database(&staging))
+        .await
+        .map_err(|e| NavigraphError::Internal(format!("rename worker: {e}")))??;
     let cycle_path = paths.staging.join(CYCLE_FILE);
     if tokio::fs::try_exists(&cycle_path).await.unwrap_or(false) {
         tracing::info!("navdata: package shipped cycle.json");
@@ -115,6 +119,42 @@ pub async fn install_navdata(
     swap(&paths).await?;
     tracing::info!(path = %paths.target.display(), cycle = %plan.cycle.cycle, "navdata: installed");
     Ok(paths.target.clone())
+}
+
+/// The name the aircraft gauges open the database under.
+const DB_FILE: &str = "Nav.s3db";
+
+/// Renames the package's database (e.g. `ng_jeppesen_fwdfd_2612.s3db`) to
+/// [`DB_FILE`]. Left alone when the package already ships one under that
+/// name (any case) or has no single `.s3db` at its root.
+fn name_database(dir: &Path) -> Result<()> {
+    let mut found = Vec::new();
+    for entry in std::fs::read_dir(dir).at(dir)? {
+        let entry = entry.at(dir)?;
+        if !entry.file_type().at(&entry.path())?.is_file() {
+            continue;
+        }
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if name.eq_ignore_ascii_case(DB_FILE) {
+            return Ok(());
+        }
+        if Path::new(&name)
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("s3db"))
+        {
+            found.push(entry.path());
+        }
+    }
+    match found.as_slice() {
+        [only] => {
+            let to = dir.join(DB_FILE);
+            std::fs::rename(only, &to).at(&to)?;
+            tracing::info!(from = %only.display(), "navdata: renamed database to {DB_FILE}");
+        }
+        [] => tracing::warn!("navdata: package has no .s3db database"),
+        many => tracing::warn!(count = many.len(), "navdata: several .s3db files, none renamed"),
+    }
+    Ok(())
 }
 
 /// Undoes a swap interrupted between its two renames, then clears leftovers.
@@ -340,6 +380,25 @@ mod tests {
         assert!(safe_relative("/abs").is_none());
         assert!(safe_relative("a\\..\\..\\evil").is_none());
         assert_eq!(safe_relative("a\\b").unwrap(), PathBuf::from("a").join("b"));
+    }
+
+    #[test]
+    fn renames_the_single_database() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::write(tmp.path().join("ng_jeppesen_fwdfd_2612.s3db"), b"db").unwrap();
+        std::fs::write(tmp.path().join("cycle.json"), b"{}").unwrap();
+        name_database(tmp.path()).unwrap();
+        assert_eq!(std::fs::read(tmp.path().join(DB_FILE)).unwrap(), b"db");
+        assert!(!tmp.path().join("ng_jeppesen_fwdfd_2612.s3db").exists());
+    }
+
+    #[test]
+    fn keeps_an_existing_nav_database() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::write(tmp.path().join("nav.s3db"), b"a").unwrap();
+        std::fs::write(tmp.path().join("other.s3db"), b"b").unwrap();
+        name_database(tmp.path()).unwrap();
+        assert!(tmp.path().join("other.s3db").exists());
     }
 
     #[test]

@@ -163,11 +163,17 @@ async fn a_refused_tiles_scope_links_without_enroute_charts() {
         nav.tile_bytes("ifr.hi.day", 3, 1, 2).await.unwrap_err(),
         NavigraphError::NoTileAccess
     ));
+    assert!(matches!(
+        nav.faa_tile_bytes(FaaChart::IfrHigh, 3, 1, 2)
+            .await
+            .unwrap_err(),
+        NavigraphError::NoTileAccess
+    ));
     assert!(
         server
             .requests()
             .iter()
-            .all(|r| !r.path().starts_with("/styles"))
+            .all(|r| !r.path().starts_with("/styles") && !r.path().starts_with("/FAA"))
     );
 }
 
@@ -188,6 +194,60 @@ async fn the_tile_server_refusing_cookies_is_no_tile_access() {
         nav.tile_bytes("ifr.hi.day", 3, 1, 3).await.unwrap_err(),
         NavigraphError::NoTileAccess
     ));
+}
+
+#[tokio::test]
+async fn faa_tiles_come_from_their_own_paths_under_the_same_cookies() {
+    let server = TestServer::start(|req: &Request| match req.path() {
+        "/connect/token" => tokens_response("access-1", "refresh-2"),
+        "/FAA/IFRH/5/7/12.png" => Response::bytes(200, "high"),
+        "/FAA/IFRL/5/7/12.png" => Response::bytes(200, "low"),
+        "/FAA/VFR/5/7/12.png" => Response::bytes(200, "vfr"),
+        "/FAA/IFRH/5/7/13.png" => Response::bytes(404, ""),
+        _ => Response::bytes(403, ""),
+    })
+    .await;
+    let store = Arc::new(MemoryTokenStore::default());
+    store.save(&Secret::new("refresh-1")).await.unwrap();
+    let nav = navigraph(&server, store);
+    for (chart, body) in [
+        (FaaChart::IfrHigh, &b"high"[..]),
+        (FaaChart::IfrLow, b"low"),
+        (FaaChart::Vfr, b"vfr"),
+    ] {
+        assert_eq!(
+            nav.faa_tile_bytes(chart, 5, 7, 12).await.unwrap(),
+            body,
+            "{chart:?}"
+        );
+    }
+    // Off the FAA's charted area there is no tile.
+    assert!(matches!(
+        nav.faa_tile_bytes(FaaChart::IfrHigh, 5, 7, 13)
+            .await
+            .unwrap_err(),
+        NavigraphError::Api { status: 404, .. }
+    ));
+    assert!(matches!(
+        nav.faa_tile_bytes(FaaChart::Vfr, 5, 7, 13)
+            .await
+            .unwrap_err(),
+        NavigraphError::NoTileAccess
+    ));
+    let tile = server
+        .requests()
+        .into_iter()
+        .find(|r| r.path().starts_with("/FAA"))
+        .unwrap();
+    assert_eq!(
+        tile.header("cookie"),
+        Some("CloudFront-Policy=pol; CloudFront-Signature=sig; CloudFront-Key-Pair-Id=kp")
+    );
+    // The deepest zoom of each series, as Navigraph's own client asks.
+    assert_eq!(
+        [FaaChart::Vfr, FaaChart::IfrLow, FaaChart::IfrHigh].map(FaaChart::max_zoom),
+        [11, 10, 9]
+    );
 }
 
 #[tokio::test]
