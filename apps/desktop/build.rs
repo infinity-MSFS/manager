@@ -9,7 +9,13 @@ fn main() {
     let sim_tools = InlinedPlugin::new()
         .commands(infinity_sim_tools_ipc::ALL)
         .default_permission(DefaultPermissionRule::AllowAllCommands);
-    let attributes = Attributes::new().plugin(infinity_sim_tools_ipc::PLUGIN, sim_tools);
+    // The Mod Manager's plugin, likewise.
+    let mods = InlinedPlugin::new()
+        .commands(infinity_mods_ipc::ALL)
+        .default_permission(DefaultPermissionRule::AllowAllCommands);
+    let attributes = Attributes::new()
+        .plugin(infinity_sim_tools_ipc::PLUGIN, sim_tools)
+        .plugin(infinity_mods_ipc::PLUGIN, mods);
     if let Err(e) = tauri_build::try_build(attributes) {
         #[allow(clippy::panic)]
         {

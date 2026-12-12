@@ -9,5 +9,7 @@ fn main() {
         infinity_manager_ui::Gate::Everyone,
         infinity_manager_ui::Nav::Tab,
     );
+    // The Mod Manager: everyone's, signed in or not.
+    infinity_manager_ui::mods::register(&mut extensions);
     infinity_manager_ui::mount(extensions);
 }

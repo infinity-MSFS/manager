@@ -22,6 +22,7 @@ path = "src/main.rs"
 [dependencies]
 infinity-ipc = { workspace = true }
 infinity-sim-tools-ipc = { workspace = true }
+infinity-mods-ipc = { workspace = true }
 infinity-ui = { workspace = true, features = ["csr"] }
 leptos = { workspace = true }
 leptos_router = { workspace = true }

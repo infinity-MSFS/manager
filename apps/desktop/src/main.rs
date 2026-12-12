@@ -54,9 +54,11 @@ fn main() -> ExitCode {
         .ok()
         .filter(|u| matches!(u.scheme(), "http" | "https"))
         .map(|u| u.origin().ascii_serialization() + "/");
-    let mut builder = infinity_app::Builder::new(providers).plugin(infinity_sim_tools::init(
-        infinity_sim_tools::Config::default(),
-    ));
+    let mut builder = infinity_app::Builder::new(providers)
+        .plugin(infinity_sim_tools::init(
+            infinity_sim_tools::Config::default(),
+        ))
+        .plugin(infinity_mods::init());
     if let Some(origin) = probe {
         builder = builder.network_probe(origin);
     }

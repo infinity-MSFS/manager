@@ -28,6 +28,8 @@ members = [
     "crates/projector-stream",
     "crates/projector",
     "crates/sim-tools",
+    "crates/mods-ipc",
+    "crates/mods",
     "crates/app",
     "apps/desktop",
     "frontend",
@@ -58,13 +60,15 @@ default-members = [
     "crates/projector-stream",
     "crates/projector",
     "crates/sim-tools",
+    "crates/mods-ipc",
+    "crates/mods",
     "crates/app",
     "apps/desktop",
     "xtask",
 ]
 
 [workspace.package]
-version = "4.0.22"
+version = "4.0.23"
 edition = "2024"
 rust-version = "1.96"
 license = "MIT OR Apache-2.0"
@@ -94,6 +98,8 @@ infinity-link-server = { path = "crates/link-server" }
 infinity-netdiag = { path = "crates/netdiag" }
 infinity-sim-tools-ipc = { path = "crates/sim-tools-ipc" }
 infinity-sim-tools = { path = "crates/sim-tools" }
+infinity-mods-ipc = { path = "crates/mods-ipc" }
+infinity-mods = { path = "crates/mods" }
 infinity-terrain = { path = "crates/terrain" }
 infinity-flir-engine = { path = "crates/flir" }
 projector-stream = { path = "crates/projector-stream" }
@@ -107,6 +113,9 @@ infinity-viewports-protocol = { git = "https://github.com/infinity-MSFS/infinity
 flir-types = { git = "https://github.com/infinity-MSFS/infinity-flir.git", rev = "cd258a446d3bdf6ba97cc6132e650cf54bb56d22" }
 flir-pipeline = { git = "https://github.com/infinity-MSFS/infinity-flir.git", rev = "cd258a446d3bdf6ba97cc6132e650cf54bb56d22" }
 flir-stream = { git = "https://github.com/infinity-MSFS/infinity-flir.git", rev = "cd258a446d3bdf6ba97cc6132e650cf54bb56d22" }
+# The modding API's wire types and `mod.toml` reader: the sibling
+# infinity-mod-sdk checkout, by path until it is published.
+infinity-mod-protocol = { path = "../infinity-mod-sdk/rust/infinity-mod-protocol" }
 
 # Shared
 serde = { version = "1", features = ["derive"] }

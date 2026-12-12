@@ -1,0 +1,32 @@
+# Copyright (c) 2026 Infinity Simulations LLC.
+# SPDX-License-Identifier: MIT
+
+[package]
+name = "infinity-mods"
+description = "The infinity-mods Tauri plugin: the Mod Manager. Finds mod.toml mods and holds the enabled set on the aircraft over the modding API."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[dependencies]
+infinity-mods-ipc = { workspace = true }
+infinity-mod-protocol = { workspace = true, features = ["manifest"] }
+infinity-bridge = { workspace = true }
+infinity-ipc = { workspace = true }
+infinity-persistence = { workspace = true }
+infinity-sim-paths = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tauri = { workspace = true }
+tauri-plugin-opener = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true
