@@ -63,6 +63,19 @@ pub trait ContentProvider: Send + Sync + std::fmt::Debug {
     async fn efb_doc(&self, _id: &str) -> IpcResult<Vec<u8>> {
         Err(IpcError::unsupported("this build has no document source"))
     }
+
+    /// Puts an aircraft's state (a JSON text) where any signed-in account
+    /// can fetch it, and answers the code it is fetched by.
+    async fn share_state(&self, _state: &str) -> IpcResult<String> {
+        Err(IpcError::unsupported("this build cannot share a state"))
+    }
+
+    /// The state another account shared under `code`.
+    /// [`IpcErrorCode::ProductUnknown`](infinity_ipc::IpcErrorCode) when
+    /// nobody did, or it has expired.
+    async fn shared_state(&self, _code: &str) -> IpcResult<String> {
+        Err(IpcError::unsupported("this build cannot fetch a state"))
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 mod acars;
+mod aircraft_docs;
 mod boot;
 mod commands;
 mod deep_link;
@@ -140,6 +141,11 @@ impl Builder {
                     app.handle(),
                     &bridges,
                     Arc::new(infinity_persistence::AcarsStore::new(&app_data)),
+                );
+                aircraft_docs::start(
+                    &bridges,
+                    Arc::new(infinity_persistence::DocStore::new(&app_data)),
+                    app.state::<AppState>().providers.content.clone(),
                 );
                 simbrief_gauge::serve(app.handle(), &bridges);
                 app.manage(infinity_simbrief::SimBriefClient::simbrief().map_err(|e| {
