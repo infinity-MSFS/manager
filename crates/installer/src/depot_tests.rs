@@ -215,6 +215,8 @@ struct Fixture {
     installer: Installer,
     server: Server,
     urls: Arc<Urls>,
+    /// The depot releases are published to.
+    depot: String,
     published: Vec<DepotManifest>,
 }
 
@@ -237,6 +239,7 @@ impl Fixture {
             installer,
             server,
             urls,
+            depot: ID.into(),
             published: Vec::new(),
         }
     }
@@ -256,7 +259,7 @@ impl Fixture {
             params: SMALL,
             level: 3,
             pack_target: 256 * 1024,
-            ..Options::new(ID, version)
+            ..Options::new(&self.depot, version)
         };
         let built = build::build(
             &self.src(),
@@ -269,13 +272,13 @@ impl Fixture {
         .unwrap();
         for pack in &built.new_packs {
             self.server.put(
-                &infinity_depot::keys::pack_key(ID, &pack.id),
+                &infinity_depot::keys::pack_key(&self.depot, &pack.id),
                 std::fs::read(&pack.path).unwrap(),
             );
         }
         let bytes = built.manifest.to_bytes().unwrap();
         let hash = Hash::of(&bytes);
-        let key = infinity_depot::keys::manifest_key(ID, "stable", version, &hash);
+        let key = infinity_depot::keys::manifest_key(&self.depot, "stable", version, &hash);
         self.server.put(&key, bytes);
         self.published.push(built.manifest.clone());
         Release {
@@ -294,6 +297,7 @@ impl Fixture {
             package_dir_name: ID.into(),
             install_dir: self.community.clone(),
             source: Source::Depot(DepotSource {
+                depot_id: self.depot.clone(),
                 manifest_url: self.server.url(&release.key),
                 manifest_hash: release.hash,
                 packs: self.urls.clone(),
@@ -712,4 +716,46 @@ fn interrupted_commits_are_finished_or_undone() {
             assert_eq!(crate::package_version(&target).as_deref(), Some("2.0.0"));
         }
     }
+}
+
+#[tokio::test]
+async fn a_livery_updates_by_delta_from_its_aircrafts_shared_depot() {
+    let id = infinity_ipc::dto::livery_job_id(ID, "beale");
+    let mut fx = Fixture::new(Fault::None).await;
+    fx.depot = infinity_depot::keys::livery_depot(ID);
+    let livery = |fx: &Fixture, release: &Release| Plan {
+        product_id: id.clone(),
+        ..fx.plan(release)
+    };
+
+    source_v1(&fx.src());
+    let v1 = fx.publish("1.0.0");
+    let job = fx.run(livery(&fx, &v1), JobKind::Install).await;
+    assert_eq!(job.phase, JobPhase::Completed, "{job:?}");
+    let whole = fx.server.pack_bytes_sent();
+
+    write(
+        &fx.src(),
+        "SimObjects/Airplanes/test/texture/a.dds",
+        &noise(90_000, 7),
+    );
+    let v2 = fx.publish("1.1.0");
+    fx.server.clear_log();
+    let job = fx.run(livery(&fx, &v2), JobKind::Install).await;
+    assert_eq!(job.phase, JobPhase::Completed, "{job:?}");
+    assert_same(&fx.src(), &fx.package());
+    assert!(fx.server.pack_bytes_sent() < whole / 3);
+    let record = fx.registry.get(&id).await.unwrap().unwrap();
+    assert_eq!(record.version.as_deref(), Some("1.1.0"));
+}
+
+#[tokio::test]
+async fn a_manifest_of_another_depot_is_refused() {
+    let mut fx = Fixture::new(Fault::None).await;
+    source_v1(&fx.src());
+    let v1 = fx.publish("1.0.0");
+    fx.depot = infinity_depot::keys::livery_depot(ID);
+    let job = fx.run(fx.plan(&v1), JobKind::Install).await;
+    failed(&job);
+    assert!(!fx.package().exists());
 }

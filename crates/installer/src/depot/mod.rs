@@ -70,6 +70,9 @@ pub trait PackUrls: Send + Sync + std::fmt::Debug {
 /// Where a depot release comes from.
 #[derive(Debug, Clone)]
 pub struct DepotSource {
+    /// The depot the manifest must belong to: the product's own id, or the
+    /// one its aircraft's liveries share.
+    pub depot_id: String,
     pub manifest_url: Url,
     /// The manifest's hash as published in the catalog.
     pub manifest_hash: Hash,
@@ -129,10 +132,10 @@ pub(crate) async fn run(
     // The manifest: cached by an interrupted run, else downloaded.
     ctx.phase(JobPhase::Downloading);
     let manifest = Arc::new(load_manifest(ctx, &dir, source, stop).await?);
-    if manifest.product_id != plan.product_id || manifest.version != plan.version {
+    if manifest.product_id != source.depot_id || manifest.version != plan.version {
         return Err(Error::Archive(format!(
             "the package manifest is for {} {}, not {} {}",
-            manifest.product_id, manifest.version, plan.product_id, plan.version
+            manifest.product_id, manifest.version, source.depot_id, plan.version
         )));
     }
     let mut record = JobRecord {

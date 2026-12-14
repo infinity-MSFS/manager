@@ -510,6 +510,25 @@ pub struct Livery {
     pub gallery_urls: Vec<String>,
     /// Sim package directory created when the archive is installed.
     pub package_dir_name: String,
+    /// The chunked release, when published. Preferred over the archive by
+    /// builds that can read it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub depot: Option<LiveryDepot>,
+}
+
+/// [`DepotRef`] of a livery, with its manifest already presigned like the
+/// rest of the livery catalog.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LiveryDepot {
+    pub manifest_url: String,
+    /// BLAKE3 of the manifest bytes, lowercase hex.
+    pub manifest_hash: String,
+    #[serde(default = "DepotRef::first_schema")]
+    pub schema: u32,
+    /// Bytes on disk once installed.
+    #[serde(default)]
+    pub install_size: u64,
 }
 
 /// A published EFB document (Worker `GET /v1/efb/docs`).

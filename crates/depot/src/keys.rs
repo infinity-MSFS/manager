@@ -7,6 +7,12 @@
 
 use crate::Hash;
 
+/// The depot an aircraft's liveries share, so chunks several of them use are
+/// stored once. Catalog ids cannot hold a `.`, so it is never a product's.
+pub fn livery_depot(product_id: &str) -> String {
+    format!("{product_id}.liveries")
+}
+
 pub fn depot_prefix(product_id: &str) -> String {
     format!("depots/{product_id}/")
 }
@@ -32,5 +38,7 @@ mod tests {
         assert!(pack_key("t38", &h).starts_with(&depot_prefix("t38")));
         assert!(manifest_key("t38", "beta", "1.0.0", &h).starts_with(&depot_prefix("t38")));
         assert!(pack_key("t38", &h).ends_with(".pack"));
+        // The Worker signs livery packs under exactly this name.
+        assert_eq!(livery_depot("t38"), "t38.liveries");
     }
 }

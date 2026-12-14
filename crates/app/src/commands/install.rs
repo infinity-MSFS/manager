@@ -7,7 +7,7 @@ use infinity_installer::{
     ArchiveSource, DepotSource, Installer, Interrupted, KEEP_INTERRUPTED_FOR, PackUrls, Plan,
     Source, Wanted,
 };
-use infinity_ipc::catalog::{ArchiveFormat, PresignArtifact, Product};
+use infinity_ipc::catalog::{ArchiveFormat, Livery, PresignArtifact, Product};
 use infinity_ipc::commands as cmd;
 use infinity_ipc::dto::{Channel, InstallRequest, ProductRef, livery_job_id, parse_livery_job_id};
 use infinity_ipc::events::InstalledChanged;
@@ -166,7 +166,7 @@ async fn request_plan(
     plan(state, prefs, product, args.channel).await
 }
 
-/// A livery installs like a product, from the presigned URL in the
+/// A livery installs like a product, from the presigned URLs in the
 /// aircraft's livery catalog, into the livery folder if one is chosen.
 async fn livery_plan(
     state: &AppState,
@@ -186,8 +186,7 @@ async fn livery_plan(
                 format!("{aircraft} has no livery {livery_id}"),
             )
         })?;
-    let archive_url = url::Url::parse(&livery.archive_url)
-        .map_err(|e| IpcError::new(IpcErrorCode::PresignFailed, format!("livery url: {e}")))?;
+    let source = livery_source(&state.providers.content, aircraft, &livery)?;
     let prefs = prefs.load().await?;
     let install_dir = match prefs
         .livery_install_dir
@@ -216,15 +215,42 @@ async fn livery_plan(
         channel,
         package_dir_name: livery.package_dir_name,
         install_dir,
-        source: Source::Archive(ArchiveSource {
-            url: archive_url,
-            key: livery.archive_key,
-            // The livery catalog has no format field; liveries are zips. A
-            // file that is not one fails clearly at extraction.
-            format: ArchiveFormat::Zip,
-            manifest_url: None,
-        }),
+        source,
     })
+}
+
+/// The livery's chunked release when this build can read it, else its zip.
+fn livery_source(
+    content: &Arc<dyn ContentProvider>,
+    aircraft: &str,
+    livery: &Livery,
+) -> IpcResult<Source> {
+    let parse = |url: &str| {
+        url::Url::parse(url)
+            .map_err(|e| IpcError::new(IpcErrorCode::PresignFailed, format!("livery url: {e}")))
+    };
+    if let Some(depot) = &livery.depot
+        && let Some(manifest_hash) =
+            readable_manifest(&livery.id, depot.schema, &depot.manifest_hash)
+    {
+        return Ok(Source::Depot(DepotSource {
+            depot_id: infinity_depot::keys::livery_depot(aircraft),
+            manifest_url: parse(&depot.manifest_url)?,
+            manifest_hash,
+            packs: Arc::new(LiveryPacks {
+                content: content.clone(),
+                aircraft: aircraft.to_owned(),
+            }),
+        }));
+    }
+    Ok(Source::Archive(ArchiveSource {
+        url: parse(&livery.archive_url)?,
+        key: livery.archive_key.clone(),
+        // The livery catalog has no format field; liveries are zips. A
+        // file that is not one fails clearly at extraction.
+        format: ArchiveFormat::Zip,
+        manifest_url: None,
+    }))
 }
 
 #[tauri::command]
@@ -284,6 +310,7 @@ async fn plan(
                 .await?
                 .url;
             Source::Depot(DepotSource {
+                depot_id: product.id.clone(),
                 manifest_url,
                 manifest_hash,
                 packs: Arc::new(ProviderPacks {
@@ -309,13 +336,26 @@ async fn plan(
 /// build can read. Otherwise the archive is used.
 fn depot_release(product: &Product) -> Option<infinity_depot::Hash> {
     let depot = product.package.depot()?;
-    if depot.schema > infinity_depot::manifest::SCHEMA_VERSION {
-        tracing::info!(product = %product.id, schema = depot.schema, "depot release too new for this build; using the archive");
+    readable_manifest(&product.id, depot.schema, &depot.manifest_hash)
+}
+
+/// The hash to check a depot manifest against, or `None` when this build
+/// cannot read it. `id` is for the log.
+fn readable_manifest(id: &str, schema: u32, manifest_hash: &str) -> Option<infinity_depot::Hash> {
+    if schema > infinity_depot::manifest::SCHEMA_VERSION {
+        tracing::info!(
+            id,
+            schema,
+            "depot release too new for this build; using the archive"
+        );
         return None;
     }
-    let hash = infinity_depot::Hash::from_hex(&depot.manifest_hash);
+    let hash = infinity_depot::Hash::from_hex(manifest_hash);
     if hash.is_none() {
-        tracing::warn!(product = %product.id, "depot release has a malformed manifest hash; using the archive");
+        tracing::warn!(
+            id,
+            "depot release has a malformed manifest hash; using the archive"
+        );
     }
     hash
 }
@@ -368,6 +408,26 @@ impl PackUrls for ProviderPacks {
         Ok(self
             .content
             .resolve_depot_packs(&self.product, keys)
+            .await?
+            .into_iter()
+            .map(|d| d.url)
+            .collect())
+    }
+}
+
+/// Pack URLs of the depot an aircraft's liveries share.
+#[derive(Debug)]
+struct LiveryPacks {
+    content: Arc<dyn ContentProvider>,
+    aircraft: String,
+}
+
+#[async_trait::async_trait]
+impl PackUrls for LiveryPacks {
+    async fn resolve(&self, keys: &[String]) -> IpcResult<Vec<url::Url>> {
+        Ok(self
+            .content
+            .resolve_livery_packs(&self.aircraft, keys)
             .await?
             .into_iter()
             .map(|d| d.url)
@@ -453,4 +513,74 @@ async fn latest_version(state: &AppState, found: &Interrupted) -> IpcResult<Opti
         .iter()
         .find(|p| p.id == found.product_id())
         .map(|p| p.version.clone()))
+}
+
+#[cfg(test)]
+mod tests {
+    use infinity_ipc::catalog::Catalog;
+    use infinity_providers::DownloadUrl;
+
+    use super::*;
+
+    #[derive(Debug)]
+    struct Content;
+
+    #[async_trait::async_trait]
+    impl ContentProvider for Content {
+        async fn catalog(&self, _: Channel) -> IpcResult<Catalog> {
+            Err(IpcError::unsupported("not here"))
+        }
+
+        async fn resolve_download(
+            &self,
+            _: &Product,
+            _: PresignArtifact,
+        ) -> IpcResult<DownloadUrl> {
+            Err(IpcError::unsupported("not here"))
+        }
+    }
+
+    fn source(depot: serde_json::Value) -> Source {
+        let mut livery = serde_json::json!({
+            "id": "beale", "name": "Beale", "creator": "c", "version": "1.0.0",
+            "description": "", "archiveUrl": "https://r2.test/beale.zip",
+            "archiveKey": "liveries/t38/beale.zip", "previewUrl": "https://r2.test/a.png",
+            "packageDirName": "beale"
+        });
+        if !depot.is_null() {
+            livery["depot"] = depot;
+        }
+        let livery: Livery = serde_json::from_value(livery).unwrap();
+        let content: Arc<dyn ContentProvider> = Arc::new(Content);
+        livery_source(&content, "t38", &livery).unwrap()
+    }
+
+    #[test]
+    fn a_livery_prefers_its_chunked_release() {
+        let hash = "ab".repeat(32);
+        let url = "https://r2.test/m.manifest.zst";
+        let Source::Depot(depot) =
+            source(serde_json::json!({ "manifestUrl": url, "manifestHash": hash }))
+        else {
+            panic!("expected the depot");
+        };
+        assert_eq!(depot.depot_id, "t38.liveries");
+        assert_eq!(depot.manifest_url.as_str(), url);
+        assert_eq!(depot.manifest_hash.to_hex(), hash);
+    }
+
+    #[test]
+    fn a_livery_this_build_cannot_read_in_chunks_installs_from_its_zip() {
+        let url = "https://r2.test/m.manifest.zst";
+        for depot in [
+            serde_json::Value::Null,
+            serde_json::json!({ "manifestUrl": url, "manifestHash": "ab".repeat(32), "schema": 99 }),
+            serde_json::json!({ "manifestUrl": url, "manifestHash": "short" }),
+        ] {
+            let Source::Archive(archive) = source(depot) else {
+                panic!("expected the zip");
+            };
+            assert_eq!(archive.url.as_str(), "https://r2.test/beale.zip");
+        }
+    }
 }

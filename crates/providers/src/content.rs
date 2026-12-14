@@ -48,6 +48,19 @@ pub trait ContentProvider: Send + Sync + std::fmt::Debug {
         Err(IpcError::unsupported("this build has no livery source"))
     }
 
+    /// Download URLs for packs of the depot an aircraft's liveries share
+    /// (see [`Livery::depot`](infinity_ipc::catalog::Livery::depot)), on
+    /// the same terms as [`Self::resolve_depot_packs`].
+    async fn resolve_livery_packs(
+        &self,
+        _product_id: &str,
+        _keys: &[String],
+    ) -> IpcResult<Vec<DownloadUrl>> {
+        Err(IpcError::unsupported(
+            "this build cannot download liveries in chunks",
+        ))
+    }
+
     /// What the signed-in account owns. `None` when this build has no
     /// store: then only free products are available.
     async fn entitlements(&self) -> IpcResult<Option<EntitlementsResponse>> {
