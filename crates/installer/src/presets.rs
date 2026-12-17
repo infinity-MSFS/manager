@@ -391,7 +391,7 @@ fn update_layout(package: &Path, cfgs: &[(String, u64, bool)]) -> io::Result<boo
 }
 
 /// A file's modified time as a Windows FILETIME: 100 ns ticks since 1601.
-fn filetime(path: &Path) -> Option<u64> {
+pub(crate) fn filetime(path: &Path) -> Option<u64> {
     const UNIX_EPOCH_TICKS: u64 = 116_444_736_000_000_000;
     let modified = std::fs::metadata(path).ok()?.modified().ok()?;
     filetime_of(modified).map(|t| t + UNIX_EPOCH_TICKS)

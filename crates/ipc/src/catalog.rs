@@ -482,9 +482,36 @@ pub struct PresignedUrl {
 pub struct LiveryCatalog {
     pub schema_version: u32,
     pub product_id: ProductId,
+    /// When set, every livery of the aircraft installs into this one
+    /// package folder instead of a folder of its own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shared_folder: Option<SharedFolder>,
     pub liveries: Vec<Livery>,
     /// ISO-8601 timestamp; URLs in this response stop working after this.
     pub expires_at: String,
+}
+
+/// One package folder shared by an aircraft's liveries. Each livery's
+/// files go into it, except those that describe a package of their own
+/// (see [`is_package_description`]); the folder gets its own, listing
+/// whatever liveries are in it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SharedFolder {
+    pub package_dir_name: String,
+    /// The package's title in the sim.
+    pub title: String,
+}
+
+/// Whether `path`, relative to a package folder and `/`-separated, is one
+/// of the files that describe the package rather than add to the sim: its
+/// `manifest.json`, `layout.json`, or anything under `ContentInfo`.
+pub fn is_package_description(path: &str) -> bool {
+    let path = path.to_ascii_lowercase();
+    path == "manifest.json"
+        || path == "layout.json"
+        || path == "contentinfo"
+        || path.starts_with("contentinfo/")
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -551,6 +578,44 @@ pub struct EntitlementsResponse {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_what_describes_a_package_is_its_description() {
+        for p in [
+            "manifest.json",
+            "Layout.JSON",
+            "ContentInfo",
+            "contentinfo/x/Thumbnail.jpg",
+        ] {
+            assert!(is_package_description(p), "{p}");
+        }
+        for p in [
+            "SimObjects/a/manifest.json",
+            "texture/layout.json",
+            "ContentInfoX/a",
+            "a/ContentInfo/b",
+        ] {
+            assert!(!is_package_description(p), "{p}");
+        }
+    }
+
+    #[test]
+    fn a_shared_folder_is_optional() {
+        let catalog: LiveryCatalog = serde_json::from_value(serde_json::json!({
+            "schemaVersion": 1, "productId": "dc10", "liveries": [], "expiresAt": ""
+        }))
+        .unwrap();
+        assert_eq!(catalog.shared_folder, None);
+        let catalog: LiveryCatalog = serde_json::from_value(serde_json::json!({
+            "schemaVersion": 1, "productId": "dc10", "liveries": [], "expiresAt": "",
+            "sharedFolder": { "packageDirName": "infinity-dc10-liveries", "title": "DC-10 Liveries" }
+        }))
+        .unwrap();
+        assert_eq!(
+            catalog.shared_folder.unwrap().package_dir_name,
+            "infinity-dc10-liveries"
+        );
+    }
 
     #[test]
     fn depot_is_optional_beside_the_archive() {

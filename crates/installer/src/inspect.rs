@@ -8,6 +8,8 @@ use std::path::{Path, PathBuf};
 use infinity_ipc::dto::InstalledPackage;
 use serde::Deserialize;
 
+use crate::shared;
+
 /// Written into each package the manager installs, recording the product
 /// version. Same name and fields as v3, which reads it too.
 pub const MARKER_FILE: &str = "infinity.json";
@@ -55,10 +57,12 @@ pub(crate) fn marker_json(version: &str, package_dir_name: &str) -> Vec<u8> {
 
 /// Reconciles the registry with the disk. Blocking.
 ///
-/// Records whose folder is gone are dropped. Each wanted product found in
+/// Records whose folder is gone are dropped, and so are members of a
+/// shared folder that are no longer in it. Each wanted product found in
 /// `install_dir` is recorded, keeping the original install time when the
-/// version is unchanged. Records for products not in `wanted` (another
-/// channel's catalog, say) are kept while their folder exists.
+/// version is unchanged, and so is each member of a shared folder there.
+/// Records for products not in `wanted` (another channel's catalog, say)
+/// are kept while their folder exists.
 pub fn rescan(
     known: Vec<InstalledPackage>,
     install_dir: &Path,
@@ -67,8 +71,40 @@ pub fn rescan(
 ) -> Vec<InstalledPackage> {
     let mut out: Vec<InstalledPackage> = known
         .into_iter()
-        .filter(|p| Path::new(&p.path).is_dir())
+        .filter_map(|mut p| {
+            let folder = Path::new(&p.path);
+            if !folder.is_dir() {
+                return None;
+            }
+            if shared::is_shared(folder) {
+                let member = folder.join(shared::member_rel(&p.product_id));
+                if !member.is_dir() {
+                    return None;
+                }
+                p.version = package_version(&member).or(p.version);
+            }
+            Some(p)
+        })
         .collect();
+    for folder in shared_folders(install_dir) {
+        let path = folder.to_string_lossy().into_owned();
+        let name = folder
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        for id in shared::member_ids(&folder) {
+            if out.iter().any(|p| p.product_id == id) {
+                continue;
+            }
+            out.push(InstalledPackage {
+                version: package_version(&folder.join(shared::member_rel(&id))),
+                product_id: id,
+                path: path.clone(),
+                package_dir_name: name.clone(),
+                installed_at: Some(now),
+            });
+        }
+    }
     for want in wanted {
         let path: PathBuf = install_dir.join(&want.package_dir_name);
         if !path.is_dir() {
@@ -95,6 +131,30 @@ pub fn rescan(
     }
     out.sort_by(|a, b| a.product_id.cmp(&b.product_id));
     out
+}
+
+fn shared_folders(install_dir: &Path) -> Vec<PathBuf> {
+    let Ok(entries) = std::fs::read_dir(install_dir) else {
+        return Vec::new();
+    };
+    entries
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.is_dir() && shared::is_shared(p))
+        .collect()
+}
+
+/// Bytes an installed package takes: its folder, or in a shared folder
+/// its own files. `None` when it is not on disk. Blocking.
+pub fn package_size(package: &InstalledPackage) -> Option<u64> {
+    let folder = Path::new(&package.path);
+    if !folder.is_dir() {
+        return None;
+    }
+    if shared::is_shared(folder) {
+        return shared::member_size(folder, &package.product_id);
+    }
+    Some(dir_size(folder))
 }
 
 /// Total bytes of the files under `root`. Unreadable entries are skipped:

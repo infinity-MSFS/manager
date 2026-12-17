@@ -47,7 +47,7 @@ use self::state::InstalledState;
 use crate::error::{Error, IoContext, Result};
 use crate::job::{self, StopRx};
 use crate::staging::{Staging, remove_dir};
-use crate::{Ctx, Plan, space};
+use crate::{Ctx, Plan, shared, space};
 
 /// Rounds of re-downloading chunks that failed verification before the
 /// job gives up on the disk.
@@ -124,20 +124,36 @@ pub(crate) async fn run(
 ) -> Result<()> {
     let dir = Dir::new(staging.depot());
     let target = plan.install_dir.join(&plan.package_dir_name);
-    if kind == JobKind::Verify && !target.is_dir() {
+    // Where the install state is: the package folder, or for a member of
+    // a shared folder its own folder in there.
+    let state_dir = match &plan.shared {
+        Some(_) => target.join(shared::member_rel(&plan.product_id)),
+        None => target.clone(),
+    };
+    if kind == JobKind::Verify && !state_dir.is_dir() {
         return Err(Error::NotInstalled(plan.name.clone()));
     }
     let downloads = ctx.acquire_download(stop).await?;
 
     // The manifest: cached by an interrupted run, else downloaded.
     ctx.phase(JobPhase::Downloading);
-    let manifest = Arc::new(load_manifest(ctx, &dir, source, stop).await?);
+    let manifest = load_manifest(ctx, &dir, source, stop).await?;
     if manifest.product_id != source.depot_id || manifest.version != plan.version {
         return Err(Error::Archive(format!(
             "the package manifest is for {} {}, not {} {}",
             manifest.product_id, manifest.version, source.depot_id, plan.version
         )));
     }
+    let manifest = Arc::new(match &plan.shared {
+        Some(_) => {
+            let manifest = shared::remap(manifest, &plan.product_id);
+            let (t, id, m) = (target.clone(), plan.product_id.clone(), manifest);
+            tokio::task::spawn_blocking(move || shared::check(&t, &id, &m).map(|()| m))
+                .await
+                .map_err(|e| Error::Internal(e.to_string()))??
+        }
+        None => manifest,
+    });
     let mut record = JobRecord {
         product_id: plan.product_id.clone(),
         name: plan.name.clone(),
@@ -157,8 +173,8 @@ pub(crate) async fn run(
     // 1. Check what is installed.
     ctx.phase(JobPhase::Checking);
     let previous = {
-        let target = target.clone();
-        tokio::task::spawn_blocking(move || InstalledState::read(&target))
+        let state_dir = state_dir.clone();
+        tokio::task::spawn_blocking(move || InstalledState::read(&state_dir))
             .await
             .map_err(|e| Error::Internal(e.to_string()))?
     };
@@ -276,6 +292,10 @@ pub(crate) async fn run(
         );
         let package_dir_name = plan.package_dir_name.clone();
         let manifest_hash = source.manifest_hash;
+        let member = plan
+            .shared
+            .as_ref()
+            .map(|s| (plan.product_id.clone(), s.title.clone()));
         tokio::task::spawn_blocking(move || {
             Commit {
                 dir: &dir,
@@ -286,6 +306,9 @@ pub(crate) async fn run(
                 package_dir_name: &package_dir_name,
                 staged: &staged,
                 previous: previous.as_ref(),
+                member: member
+                    .as_ref()
+                    .map(|(product_id, title)| commit::Member { product_id, title }),
             }
             .run()
         })

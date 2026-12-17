@@ -21,7 +21,7 @@ use tokio::sync::{Notify, broadcast};
 use url::Url;
 
 use crate::depot::stage::Dir;
-use crate::{DepotSource, Installer, PackUrls, Plan, Source};
+use crate::{DepotSource, Installer, PackUrls, Plan, Shared, Source};
 
 const ID: &str = "aerodynamics-depot";
 const SMALL: Params = Params {
@@ -254,22 +254,23 @@ impl Fixture {
 
     /// Builds the source folder as `version` and puts it on the server.
     fn publish(&mut self, version: &str) -> Release {
-        let out = self.tmp.path().join(format!("out-{version}"));
+        self.publish_dir(&self.src(), version)
+    }
+
+    /// Builds `src` as `version` and puts it on the server.
+    fn publish_dir(&mut self, src: &Path, version: &str) -> Release {
+        let out = self
+            .tmp
+            .path()
+            .join(format!("out-{}", self.published.len()));
         let opts = Options {
             params: SMALL,
             level: 3,
             pack_target: 256 * 1024,
             ..Options::new(&self.depot, version)
         };
-        let built = build::build(
-            &self.src(),
-            &out,
-            &opts,
-            &self.published,
-            &mut |_| {},
-            &|| false,
-        )
-        .unwrap();
+        let built =
+            build::build(src, &out, &opts, &self.published, &mut |_| {}, &|| false).unwrap();
         for pack in &built.new_packs {
             self.server.put(
                 &infinity_depot::keys::pack_key(&self.depot, &pack.id),
@@ -278,7 +279,12 @@ impl Fixture {
         }
         let bytes = built.manifest.to_bytes().unwrap();
         let hash = Hash::of(&bytes);
-        let key = infinity_depot::keys::manifest_key(&self.depot, "stable", version, &hash);
+        let key = infinity_depot::keys::manifest_key(
+            &self.depot,
+            &format!("r{}", self.published.len()),
+            version,
+            &hash,
+        );
         self.server.put(&key, bytes);
         self.published.push(built.manifest.clone());
         Release {
@@ -302,6 +308,7 @@ impl Fixture {
                 manifest_hash: release.hash,
                 packs: self.urls.clone(),
             }),
+            shared: None,
         }
     }
 
@@ -701,6 +708,7 @@ fn interrupted_commits_are_finished_or_undone() {
             version: "2.0.0".into(),
             package_dir_name: "pkg".into(),
             manifest_hash: Hash::of(b"m"),
+            member: None,
         };
         std::fs::write(dir.commit(), serde_json::to_vec(&journal).unwrap()).unwrap();
 
@@ -758,4 +766,341 @@ async fn a_manifest_of_another_depot_is_refused() {
     let job = fx.run(fx.plan(&v1), JobKind::Install).await;
     failed(&job);
     assert!(!fx.package().exists());
+}
+
+/// A livery package as uploaded: its own description, and its files in a
+/// folder of their own under the aircraft's liveries.
+fn livery_source(root: &Path, name: &str, seed: u64, thumbnail: bool) {
+    write(root, "layout.json", b"{\"content\":[]}");
+    let manifest = format!(
+        "{{\"content_type\":\"LIVERY\",\"title\":\"{name}\",\"builder\":\"test\",\"package_version\":\"1.0.0\"}}"
+    );
+    write(root, "manifest.json", manifest.as_bytes());
+    if thumbnail {
+        write(
+            root,
+            &format!("ContentInfo/{name}/Thumbnail.jpg"),
+            &noise(3_000, seed),
+        );
+    }
+    let dir = format!("SimObjects/Airplanes/test/liveries/x/{name}");
+    write(root, &format!("{dir}/livery.cfg"), name.as_bytes());
+    write(root, &format!("{dir}/texture/a.dds"), &noise(120_000, seed));
+}
+
+const SHARED: &str = "test-liveries";
+
+impl Fixture {
+    fn shared(&self) -> PathBuf {
+        self.community.join(SHARED)
+    }
+
+    /// `release` of livery `id`, into the shared folder.
+    fn shared_plan(&self, id: &str, release: &Release) -> Plan {
+        Plan {
+            product_id: infinity_ipc::dto::livery_job_id(ID, id),
+            package_dir_name: SHARED.into(),
+            shared: Some(Shared {
+                title: "Test Liveries".into(),
+            }),
+            ..self.plan(release)
+        }
+    }
+
+    fn layout_paths(&self) -> Vec<String> {
+        let layout: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(self.shared().join("layout.json")).unwrap())
+                .unwrap();
+        layout["content"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|e| e["path"].as_str().unwrap().to_owned())
+            .collect()
+    }
+}
+
+#[tokio::test]
+async fn liveries_share_one_folder_file_by_file() {
+    let mut fx = Fixture::new(Fault::None).await;
+    fx.depot = infinity_depot::keys::livery_depot(ID);
+    let (a_src, b_src) = (fx.tmp.path().join("a"), fx.tmp.path().join("b"));
+    livery_source(&a_src, "A", 1, true);
+    livery_source(&b_src, "B", 2, false);
+    let a1 = fx.publish_dir(&a_src, "1.0.0");
+    let b1 = fx.publish_dir(&b_src, "1.0.0");
+
+    let job = fx.run(fx.shared_plan("a", &a1), JobKind::Install).await;
+    assert_eq!(job.phase, JobPhase::Completed, "{job:?}");
+    let job = fx.run(fx.shared_plan("b", &b1), JobKind::Install).await;
+    assert_eq!(job.phase, JobPhase::Completed, "{job:?}");
+
+    // Both liveries' files, as uploaded, in the one folder.
+    let shared = fx.shared();
+    for name in ["A", "B"] {
+        let dir = format!("SimObjects/Airplanes/test/liveries/x/{name}");
+        let src = if name == "A" { &a_src } else { &b_src };
+        assert_eq!(
+            std::fs::read(shared.join(&dir).join("texture/a.dds")).unwrap(),
+            std::fs::read(src.join(&dir).join("texture/a.dds")).unwrap()
+        );
+    }
+    // The folder describes itself; each livery's description is kept aside.
+    let manifest: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(shared.join("manifest.json")).unwrap()).unwrap();
+    assert_eq!(manifest["title"], "Test Liveries");
+    assert_eq!(manifest["builder"], "test");
+    let a_member = shared.join(crate::shared::member_rel(
+        &infinity_ipc::dto::livery_job_id(ID, "a"),
+    ));
+    assert_eq!(
+        std::fs::read(a_member.join("package/manifest.json")).unwrap(),
+        std::fs::read(a_src.join("manifest.json")).unwrap()
+    );
+    assert!(a_member.join("infinity.depot").is_file());
+    assert_eq!(crate::package_version(&a_member).as_deref(), Some("1.0.0"));
+    let thumbnail = shared.join(format!("ContentInfo/{SHARED}/Thumbnail.jpg"));
+    assert_eq!(
+        std::fs::read(&thumbnail).unwrap(),
+        std::fs::read(a_src.join("ContentInfo/A/Thumbnail.jpg")).unwrap()
+    );
+    let layout = fx.layout_paths();
+    assert!(layout.contains(&"SimObjects/Airplanes/test/liveries/x/A/livery.cfg".to_owned()));
+    assert!(layout.contains(&"SimObjects/Airplanes/test/liveries/x/B/texture/a.dds".to_owned()));
+    assert!(layout.contains(&format!("ContentInfo/{SHARED}/Thumbnail.jpg")));
+    assert!(
+        layout
+            .iter()
+            .all(|p| !p.starts_with(".infinity") && p != "manifest.json" && p != "layout.json"),
+        "{layout:?}"
+    );
+    let total: u64 = layout
+        .iter()
+        .map(|p| std::fs::metadata(shared.join(p)).unwrap().len())
+        .sum();
+    assert_eq!(manifest["total_package_size"], format!("{total:020}"));
+
+    // Each record is the shared folder; each size is the livery's own.
+    let a_id = infinity_ipc::dto::livery_job_id(ID, "a");
+    let b_id = infinity_ipc::dto::livery_job_id(ID, "b");
+    let a = fx.registry.get(&a_id).await.unwrap().unwrap();
+    assert_eq!(a.path, shared.to_string_lossy());
+    let a_size = crate::package_size(&a).unwrap();
+    assert!(a_size > 120_000 && a_size < 200_000, "{a_size}");
+
+    // An update of one changes only its files.
+    let b_texture =
+        std::fs::read(shared.join("SimObjects/Airplanes/test/liveries/x/B/texture/a.dds")).unwrap();
+    write(
+        &a_src,
+        "SimObjects/Airplanes/test/liveries/x/A/texture/a.dds",
+        &noise(120_000, 9),
+    );
+    let a2 = fx.publish_dir(&a_src, "1.1.0");
+    let job = fx.run(fx.shared_plan("a", &a2), JobKind::Install).await;
+    assert_eq!(job.phase, JobPhase::Completed, "{job:?}");
+    assert_eq!(
+        std::fs::read(shared.join("SimObjects/Airplanes/test/liveries/x/A/texture/a.dds")).unwrap(),
+        noise(120_000, 9)
+    );
+    assert_eq!(
+        std::fs::read(shared.join("SimObjects/Airplanes/test/liveries/x/B/texture/a.dds")).unwrap(),
+        b_texture
+    );
+    assert_eq!(
+        fx.registry
+            .get(&a_id)
+            .await
+            .unwrap()
+            .unwrap()
+            .version
+            .as_deref(),
+        Some("1.1.0")
+    );
+
+    // A livery with a file another already has is refused, untouched.
+    let c_src = fx.tmp.path().join("c");
+    livery_source(&c_src, "A", 3, false);
+    let c1 = fx.publish_dir(&c_src, "1.0.0");
+    let layout_before = fx.layout_paths();
+    let job = fx.run(fx.shared_plan("c", &c1), JobKind::Install).await;
+    assert_eq!(failed(&job), IpcErrorCode::ManifestInvalid);
+    assert_eq!(fx.layout_paths(), layout_before);
+    assert_eq!(
+        std::fs::read(shared.join("SimObjects/Airplanes/test/liveries/x/A/texture/a.dds")).unwrap(),
+        noise(120_000, 9)
+    );
+
+    // A registry that lost them finds them again.
+    let found = crate::rescan(Vec::new(), &fx.community, &[], 7);
+    let ids: Vec<(&str, Option<&str>)> = found
+        .iter()
+        .map(|p| (p.product_id.as_str(), p.version.as_deref()))
+        .collect();
+    assert_eq!(
+        ids,
+        [
+            (a_id.as_str(), Some("1.1.0")),
+            (b_id.as_str(), Some("1.0.0"))
+        ]
+    );
+
+    // Removing one takes only its files; its thumbnail was the folder's.
+    fx.installer.uninstall(&a).await.unwrap();
+    assert!(
+        !shared
+            .join("SimObjects/Airplanes/test/liveries/x/A")
+            .exists()
+    );
+    assert!(
+        shared
+            .join("SimObjects/Airplanes/test/liveries/x/B/livery.cfg")
+            .is_file()
+    );
+    assert!(!thumbnail.exists());
+    assert!(fx.layout_paths().iter().all(|p| !p.contains("/A/")));
+    let found = crate::rescan(found, &fx.community, &[], 8);
+    assert_eq!(found.len(), 1);
+
+    // The last one takes the folder with it.
+    let b = fx.registry.get(&b_id).await.unwrap().unwrap();
+    fx.installer.uninstall(&b).await.unwrap();
+    assert!(!shared.exists());
+}
+
+#[tokio::test]
+async fn a_livery_moves_into_the_shared_folder_and_back_out() {
+    let mut fx = Fixture::new(Fault::None).await;
+    fx.depot = infinity_depot::keys::livery_depot(ID);
+    let src = fx.tmp.path().join("a");
+    livery_source(&src, "A", 1, false);
+    let v1 = fx.publish_dir(&src, "1.0.0");
+    let id = infinity_ipc::dto::livery_job_id(ID, "a");
+    let own = Plan {
+        product_id: id.clone(),
+        package_dir_name: "test-livery-a".into(),
+        ..fx.plan(&v1)
+    };
+
+    let job = fx.run(own.clone(), JobKind::Install).await;
+    assert_eq!(job.phase, JobPhase::Completed, "{job:?}");
+    assert!(fx.community.join("test-livery-a/manifest.json").is_file());
+
+    let job = fx.run(fx.shared_plan("a", &v1), JobKind::Install).await;
+    assert_eq!(job.phase, JobPhase::Completed, "{job:?}");
+    assert!(
+        !fx.community.join("test-livery-a").exists(),
+        "the sim would load it twice"
+    );
+    assert!(
+        fx.shared()
+            .join("SimObjects/Airplanes/test/liveries/x/A/livery.cfg")
+            .is_file()
+    );
+    assert_eq!(
+        fx.registry.get(&id).await.unwrap().unwrap().path,
+        fx.shared().to_string_lossy()
+    );
+
+    let job = fx.run(own, JobKind::Install).await;
+    assert_eq!(job.phase, JobPhase::Completed, "{job:?}");
+    assert!(fx.community.join("test-livery-a/manifest.json").is_file());
+    assert!(!fx.shared().exists());
+}
+
+#[tokio::test]
+async fn a_folder_holding_another_package_is_not_taken_over() {
+    let mut fx = Fixture::new(Fault::None).await;
+    fx.depot = infinity_depot::keys::livery_depot(ID);
+    let src = fx.tmp.path().join("a");
+    livery_source(&src, "A", 1, false);
+    let v1 = fx.publish_dir(&src, "1.0.0");
+    write(
+        &fx.shared(),
+        "manifest.json",
+        b"{\"title\":\"someone else's\"}",
+    );
+
+    let job = fx.run(fx.shared_plan("a", &v1), JobKind::Install).await;
+    assert_eq!(failed(&job), IpcErrorCode::ManifestInvalid);
+    assert_eq!(
+        std::fs::read(fx.shared().join("manifest.json")).unwrap(),
+        b"{\"title\":\"someone else's\"}"
+    );
+    assert_eq!(std::fs::read_dir(fx.shared()).unwrap().count(), 1);
+}
+
+#[tokio::test]
+async fn a_shared_install_needs_a_chunked_release() {
+    let fx = Fixture::new(Fault::None).await;
+    let plan = Plan {
+        source: Source::Archive(crate::ArchiveSource {
+            url: fx.server.url("a.zip"),
+            key: "a.zip".into(),
+            format: infinity_ipc::catalog::ArchiveFormat::Zip,
+            manifest_url: None,
+        }),
+        shared: Some(Shared {
+            title: "Test Liveries".into(),
+        }),
+        package_dir_name: SHARED.into(),
+        ..fx.plan(&Release {
+            manifest: DepotManifest {
+                schema_version: 1,
+                hash: "blake3".into(),
+                product_id: ID.into(),
+                version: "1.0.0".into(),
+                packs: Vec::new(),
+                chunks: Vec::new(),
+                files: Vec::new(),
+                dirs: Vec::new(),
+            },
+            hash: Hash::of(b""),
+            key: "m".into(),
+        })
+    };
+    assert_eq!(
+        fx.installer.start(plan).unwrap_err().code,
+        IpcErrorCode::Unsupported
+    );
+}
+
+/// A crash after a shared folder's member was placed: the next run records
+/// it in its own folder and rewrites the folder's layout.
+#[test]
+fn an_interrupted_shared_commit_is_finished() {
+    use crate::depot::commit::{CommitJournal, Phase};
+
+    let tmp = tempfile::tempdir().unwrap();
+    let community = tmp.path().join("Community");
+    let target = community.join(SHARED);
+    let id = infinity_ipc::dto::livery_job_id(ID, "a");
+    crate::shared::open(&target, "Test Liveries").unwrap();
+    let staging = crate::staging::Staging::create(&community, &id).unwrap();
+    let dir = Dir::new(staging.depot());
+    std::fs::create_dir_all(dir.root()).unwrap();
+    write(&dir.tree(), "liveries/A/livery.cfg", b"new");
+    let journal = CommitJournal {
+        target: target.clone(),
+        phase: Phase::Place,
+        replace: vec!["liveries/A/livery.cfg".into()],
+        remove: vec![],
+        version: "1.0.0".into(),
+        package_dir_name: SHARED.into(),
+        manifest_hash: Hash::of(b"m"),
+        member: Some(id.clone()),
+    };
+    std::fs::write(dir.commit(), serde_json::to_vec(&journal).unwrap()).unwrap();
+
+    crate::depot::recover(&staging);
+    assert_eq!(
+        std::fs::read(target.join("liveries/A/livery.cfg")).unwrap(),
+        b"new"
+    );
+    let member = target.join(crate::shared::member_rel(&id));
+    assert_eq!(crate::package_version(&member).as_deref(), Some("1.0.0"));
+    assert!(!target.join("infinity.json").exists());
+    let layout = std::fs::read_to_string(target.join("layout.json")).unwrap();
+    assert!(layout.contains("liveries/A/livery.cfg"), "{layout}");
+    assert!(!dir.commit().exists());
 }

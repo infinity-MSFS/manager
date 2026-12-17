@@ -189,6 +189,7 @@ impl Fixture {
                 format: ArchiveFormat::Zip,
                 manifest_url: manifest.then(|| server.url("manifest.json")),
             }),
+            shared: None,
         }
     }
 
@@ -595,6 +596,7 @@ fn unknown_formats_are_refused_up_front() {
             format: ArchiveFormat::Unknown,
             manifest_url: None,
         }),
+        shared: None,
     };
     let err = fx.installer.start(plan).unwrap_err();
     assert_eq!(err.code, IpcErrorCode::Unsupported);

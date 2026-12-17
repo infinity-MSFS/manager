@@ -27,6 +27,7 @@ use super::stage::Dir;
 use super::state::InstalledState;
 use crate::error::{Error, IoContext, Result};
 use crate::inspect;
+use crate::shared;
 use crate::staging::{Staging, remove_dir};
 use crate::swap;
 
@@ -42,6 +43,30 @@ pub(crate) struct CommitJournal {
     pub(crate) version: String,
     pub(crate) package_dir_name: String,
     pub(crate) manifest_hash: Hash,
+    /// Set when installing into a shared folder: the member's product id.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) member: Option<String>,
+}
+
+impl CommitJournal {
+    /// Where the marker and install state go.
+    fn state_dir(&self) -> PathBuf {
+        state_dir(&self.target, self.member.as_deref())
+    }
+}
+
+/// The package folder itself, or a shared folder's member's folder.
+fn state_dir(target: &Path, member: Option<&str>) -> PathBuf {
+    match member {
+        Some(id) => target.join(shared::member_rel(id)),
+        None => target.to_path_buf(),
+    }
+}
+
+/// An install into a shared folder.
+pub(crate) struct Member<'a> {
+    pub(crate) product_id: &'a str,
+    pub(crate) title: &'a str,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -62,11 +87,18 @@ pub(crate) struct Commit<'a> {
     /// Manifest file indices staged under `dir.tree()`.
     pub(crate) staged: &'a [u32],
     pub(crate) previous: Option<&'a InstalledState>,
+    pub(crate) member: Option<Member<'a>>,
 }
 
 impl Commit<'_> {
     /// Blocking.
     pub(crate) fn run(&self) -> Result<()> {
+        if let Some(member) = &self.member {
+            // Marked shared first: from then on the folder is only ever
+            // taken apart member by member.
+            shared::open(self.target, member.title)?;
+            return self.in_place();
+        }
         if self.target.exists() {
             self.in_place()
         } else {
@@ -121,6 +153,7 @@ impl Commit<'_> {
             version: self.manifest.version.clone(),
             package_dir_name: self.package_dir_name.to_owned(),
             manifest_hash: self.manifest_hash,
+            member: self.member.as_ref().map(|m| m.product_id.to_owned()),
         };
         write_journal(self.dir, &journal)?;
 
@@ -155,20 +188,25 @@ impl Commit<'_> {
             std::fs::create_dir_all(&p).at(&p)?;
         }
         self.finish_files(self.target)?;
+        if let Some(member) = &self.member {
+            shared::refresh(self.target, Some(member.product_id))?;
+        }
         clear(self.dir);
         Ok(())
     }
 
     /// The marker and install state, written last.
     fn finish_files(&self, package: &Path) -> Result<()> {
-        let marker = package.join(MARKER_FILE);
+        let at = state_dir(package, self.member.as_ref().map(|m| m.product_id));
+        std::fs::create_dir_all(&at).at(&at)?;
+        let marker = at.join(MARKER_FILE);
         write_atomic(
             &marker,
             &inspect::marker_json(&self.manifest.version, self.package_dir_name),
         )
         .at(&marker)?;
         let state = InstalledState::new(self.manifest.clone(), self.manifest_hash, package);
-        state.write(package).at(package)
+        state.write(&at).at(&at)
     }
 }
 
@@ -281,7 +319,9 @@ pub(crate) fn recover(dir: &Dir) -> Result<bool> {
         Phase::Place => {
             tracing::info!(target = %journal.target.display(), "finishing an interrupted update");
             place(dir, &journal)?;
-            let marker = journal.target.join(MARKER_FILE);
+            let at = journal.state_dir();
+            std::fs::create_dir_all(&at).at(&at)?;
+            let marker = at.join(MARKER_FILE);
             write_atomic(
                 &marker,
                 &inspect::marker_json(&journal.version, &journal.package_dir_name),
@@ -292,14 +332,22 @@ pub(crate) fn recover(dir: &Dir) -> Result<bool> {
                 .and_then(|b| Manifest::from_bytes(&b, Some(journal.manifest_hash)).ok())
             {
                 Some(manifest) => {
+                    // As installed: a shared folder's member's files moved.
+                    let manifest = match &journal.member {
+                        Some(id) => shared::remap(manifest, id),
+                        None => manifest,
+                    };
                     InstalledState::new(manifest, journal.manifest_hash, &journal.target)
-                        .write(&journal.target)
-                        .at(&journal.target)?;
+                        .write(&at)
+                        .at(&at)?;
                 }
                 // The next update checks every file instead.
                 None => {
-                    let _ = std::fs::remove_file(journal.target.join(infinity_depot::STATE_FILE));
+                    let _ = std::fs::remove_file(at.join(infinity_depot::STATE_FILE));
                 }
+            }
+            if journal.member.is_some() {
+                shared::refresh(&journal.target, journal.member.as_deref())?;
             }
         }
     }

@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use infinity_installer::{
     ArchiveSource, DepotSource, Installer, Interrupted, KEEP_INTERRUPTED_FOR, PackUrls, Plan,
-    Source, Wanted,
+    Shared, Source, Wanted,
 };
 use infinity_ipc::catalog::{ArchiveFormat, Livery, PresignArtifact, Product};
 use infinity_ipc::commands as cmd;
@@ -88,12 +88,9 @@ pub(crate) async fn installed_size(
     let Some(package) = registry.get(&args).await? else {
         return Ok(None);
     };
-    let path = std::path::PathBuf::from(package.path);
-    tauri::async_runtime::spawn_blocking(move || {
-        path.is_dir().then(|| infinity_installer::dir_size(&path))
-    })
-    .await
-    .map_err(|e| IpcError::internal(format!("size: {e}")))
+    tauri::async_runtime::spawn_blocking(move || infinity_installer::package_size(&package))
+        .await
+        .map_err(|e| IpcError::internal(format!("size: {e}")))
 }
 
 #[tauri::command]
@@ -167,7 +164,9 @@ async fn request_plan(
 }
 
 /// A livery installs like a product, from the presigned URLs in the
-/// aircraft's livery catalog, into the livery folder if one is chosen.
+/// aircraft's livery catalog, into the livery folder if one is chosen: as
+/// a folder of its own, or into the aircraft's shared livery folder when
+/// the catalog names one.
 async fn livery_plan(
     state: &AppState,
     prefs: &PreferencesStore,
@@ -176,6 +175,7 @@ async fn livery_plan(
     channel: Channel,
 ) -> IpcResult<Plan> {
     let catalog = state.providers.content.liveries(aircraft).await?;
+    let shared_folder = catalog.shared_folder;
     let livery = catalog
         .liveries
         .into_iter()
@@ -187,6 +187,14 @@ async fn livery_plan(
             )
         })?;
     let source = livery_source(&state.providers.content, aircraft, &livery)?;
+    if let Some(folder) = &shared_folder
+        && !matches!(source, Source::Depot(_))
+    {
+        return Err(IpcError::unsupported(format!(
+            "{} goes into the shared folder {}, and this manager cannot read its chunked release; update the manager, or ask the developer to upload its package folder again",
+            livery.name, folder.package_dir_name
+        )));
+    }
     let prefs = prefs.load().await?;
     let install_dir = match prefs
         .livery_install_dir
@@ -208,14 +216,24 @@ async fn livery_plan(
             paths::require_install_dir(&prefs, &locator)?
         }
     };
+    let (package_dir_name, shared) = match shared_folder {
+        Some(folder) => (
+            folder.package_dir_name,
+            Some(Shared {
+                title: folder.title,
+            }),
+        ),
+        None => (livery.package_dir_name, None),
+    };
     Ok(Plan {
         product_id: livery_job_id(aircraft, &livery.id),
         name: livery.name,
         version: livery.version,
         channel,
-        package_dir_name: livery.package_dir_name,
+        package_dir_name,
         install_dir,
         source,
+        shared,
     })
 }
 
@@ -329,6 +347,7 @@ async fn plan(
         package_dir_name,
         install_dir,
         source,
+        shared: None,
     })
 }
 

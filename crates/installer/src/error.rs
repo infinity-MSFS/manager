@@ -49,6 +49,10 @@ pub(crate) enum Error {
     #[error("the download is damaged at the source: {0}")]
     Corrupt(String),
 
+    /// An install that would take files or a folder that are not its own.
+    #[error("{0}")]
+    Conflict(String),
+
     /// Verifying something that is not installed.
     #[error("{0} is not installed")]
     NotInstalled(String),
@@ -148,7 +152,7 @@ impl From<Error> for IpcError {
                     serde_json::json!({ "expected_sha256": expected, "actual_sha256": actual }),
                 )
             }
-            Error::Archive(_) | Error::Format(_) => {
+            Error::Archive(_) | Error::Format(_) | Error::Conflict(_) => {
                 Self::new(IpcErrorCode::ManifestInvalid, message)
             }
             Error::Unsupported(_) => Self::unsupported(message),

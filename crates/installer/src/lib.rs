@@ -35,6 +35,7 @@ mod job;
 pub mod manifest;
 pub mod presets;
 mod resume;
+pub mod shared;
 mod space;
 mod staging;
 mod swap;
@@ -53,9 +54,10 @@ use tokio::sync::{Semaphore, SemaphorePermit, broadcast, watch};
 
 pub use archive::ArchiveSource;
 pub use depot::{DepotSource, PackUrls};
-pub use inspect::{MARKER_FILE, Wanted, dir_size, package_version, rescan};
+pub use inspect::{MARKER_FILE, Wanted, dir_size, package_size, package_version, rescan};
 pub use manifest::Manifest;
 pub use resume::{Interrupted, KEEP_INTERRUPTED_FOR};
+pub use shared::Shared;
 
 use crate::error::{Error, Result, Stop};
 use crate::job::StopRx;
@@ -79,6 +81,9 @@ pub struct Plan {
     /// The Community folder.
     pub install_dir: PathBuf,
     pub source: Source,
+    /// Set to install into `package_dir_name` as one of the packages that
+    /// share it (see [`shared`]), rather than as the whole folder.
+    pub shared: Option<Shared>,
 }
 
 /// Where the release comes from.
@@ -295,10 +300,6 @@ impl Installer {
     }
 
     /// Deletes an installed package and forgets it.
-    ///
-    /// Refuses a recorded path that is not a folder named after the
-    /// package, directly inside an install folder: a damaged or hand-edited
-    /// registry must never turn uninstall into "delete this directory".
     pub async fn uninstall(&self, package: &InstalledPackage) -> IpcResult<()> {
         if self.is_busy(&package.product_id) {
             return Err(IpcError::new(
@@ -306,27 +307,7 @@ impl Installer {
                 format!("{} is being installed", package.product_id),
             ));
         }
-        let path = PathBuf::from(&package.path);
-        let parent = path
-            .parent()
-            .filter(|_| path.file_name() == Some(package.package_dir_name.as_ref()))
-            .filter(|_| is_plain_name(&package.package_dir_name))
-            .map(Path::to_path_buf)
-            .ok_or_else(|| {
-                IpcError::new(
-                    IpcErrorCode::PackageDirNotFound,
-                    format!("refusing to delete unexpected path {}", path.display()),
-                )
-            })?;
-        let id = package.product_id.clone();
-        tokio::task::spawn_blocking(move || -> Result<()> {
-            let staging = Staging::create(&parent, &id)?;
-            let removed = swap::remove(&path, &staging);
-            staging.discard();
-            removed
-        })
-        .await
-        .map_err(|e| IpcError::internal(e.to_string()))??;
+        self.inner.take_away(package).await?;
         self.inner.registry.remove(&package.product_id).await?;
         tracing::info!(product = %package.product_id, "uninstalled");
         Ok(())
@@ -422,6 +403,54 @@ impl Rate {
 }
 
 impl Inner {
+    /// Deletes an installed package's files: the whole folder, or in a
+    /// shared folder just its own.
+    ///
+    /// Refuses a recorded path that is not a folder named after the
+    /// package, directly inside an install folder: a damaged or hand-edited
+    /// registry must never turn uninstall into "delete this directory".
+    async fn take_away(&self, package: &InstalledPackage) -> IpcResult<()> {
+        let path = PathBuf::from(&package.path);
+        let parent = path
+            .parent()
+            .filter(|_| path.file_name() == Some(package.package_dir_name.as_ref()))
+            .filter(|_| is_plain_name(&package.package_dir_name))
+            .map(Path::to_path_buf)
+            .ok_or_else(|| {
+                IpcError::new(
+                    IpcErrorCode::PackageDirNotFound,
+                    format!("refusing to delete unexpected path {}", path.display()),
+                )
+            })?;
+        let id = package.product_id.clone();
+        if shared::is_shared(&path) {
+            // Commits rewrite the shared folder's layout too: one at a time.
+            let _permit = self
+                .installs
+                .acquire()
+                .await
+                .map_err(|e| IpcError::internal(e.to_string()))?;
+            return tokio::task::spawn_blocking(move || -> Result<()> {
+                let staging = Staging::create(&parent, &id)?;
+                let removed = shared::remove_member(&path, &id, &staging);
+                staging.discard();
+                removed
+            })
+            .await
+            .map_err(|e| IpcError::internal(e.to_string()))?
+            .map_err(IpcError::from);
+        }
+        tokio::task::spawn_blocking(move || -> Result<()> {
+            let staging = Staging::create(&parent, &id)?;
+            let removed = swap::remove(&path, &staging);
+            staging.discard();
+            removed
+        })
+        .await
+        .map_err(|e| IpcError::internal(e.to_string()))??;
+        Ok(())
+    }
+
     fn slots(&self) -> MutexGuard<'_, HashMap<ProductId, Slot>> {
         self.slots
             .lock()
@@ -556,16 +585,27 @@ impl Inner {
             package_dir_name: plan.package_dir_name.clone(),
             installed_at: Some(unix_now()),
         };
+        let existing = self.registry.get(&plan.product_id).await.ok().flatten();
         // A verify of an already-current package keeps its install time.
-        let keep = match (kind, self.registry.get(&plan.product_id).await) {
-            (JobKind::Verify, Ok(Some(existing))) if existing.version == record.version => {
-                Some(existing)
-            }
-            _ => None,
-        };
+        let keep = existing.clone().filter(|e| {
+            kind == JobKind::Verify && e.version == record.version && e.path == record.path
+        });
+        let new_path = record.path.clone();
         // The package is in place either way; a rescan repairs the record.
         if let Err(e) = self.registry.upsert(keep.unwrap_or(record)).await {
             tracing::error!(product = id, error = %e, "installed but could not record it");
+        }
+        // Installed somewhere else before (into a shared folder since, or
+        // out of one): that copy would show in the sim twice.
+        if let Some(old) = existing.filter(|e| e.path != new_path) {
+            match self.take_away(&old).await {
+                Ok(()) => {
+                    tracing::info!(product = id, from = %old.path, "removed the copy installed elsewhere")
+                }
+                Err(e) => {
+                    tracing::warn!(product = id, from = %old.path, error = %e.message, "could not remove the copy installed elsewhere")
+                }
+            }
         }
         Ok(())
     }
@@ -592,6 +632,12 @@ fn validate(plan: &Plan) -> IpcResult<()> {
             IpcErrorCode::ManifestInvalid,
             format!("bad package folder name {:?}", plan.package_dir_name),
         ));
+    }
+    if plan.shared.is_some() && !matches!(plan.source, Source::Depot(_)) {
+        return Err(IpcError::unsupported(format!(
+            "{} goes into the shared folder {}, which only a chunked release can install into",
+            plan.name, plan.package_dir_name
+        )));
     }
     if !plan.install_dir.is_absolute() {
         return Err(IpcError::new(
