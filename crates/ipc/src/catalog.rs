@@ -1,6 +1,8 @@
 // Copyright (c) 2026 Infinity Simulations LLC.
 // SPDX-License-Identifier: MIT
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
 pub type ProductId = String;
@@ -486,9 +488,29 @@ pub struct LiveryCatalog {
     /// package folder instead of a folder of its own.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shared_folder: Option<SharedFolder>,
+    /// Tags that name a variant sold separately, and the product a player
+    /// must own for each. See [`LiveryCatalog::shown_to`].
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub tag_requires: BTreeMap<String, ProductId>,
     pub liveries: Vec<Livery>,
     /// ISO-8601 timestamp; URLs in this response stop working after this.
     pub expires_at: String,
+}
+
+impl LiveryCatalog {
+    /// Whether an account owning `owned` is shown `livery`: unless every
+    /// one of its tags is sold separately ([`Self::tag_requires`]) and it
+    /// owns none of them. Tags match without regard to case. A convenience
+    /// for the list, not a lock.
+    pub fn shown_to(&self, livery: &Livery, owned: &[ProductId]) -> bool {
+        livery.tags.is_empty()
+            || livery.tags.iter().any(|tag| {
+                self.tag_requires
+                    .iter()
+                    .find(|(sold, _)| sold.eq_ignore_ascii_case(tag))
+                    .is_none_or(|(_, product)| owned.contains(product))
+            })
+    }
 }
 
 /// One package folder shared by an aircraft's liveries. Each livery's
@@ -615,6 +637,37 @@ mod tests {
             catalog.shared_folder.unwrap().package_dir_name,
             "infinity-dc10-liveries"
         );
+    }
+
+    #[test]
+    fn a_livery_is_hidden_only_when_all_its_variants_are_unowned() {
+        let catalog: LiveryCatalog = serde_json::from_value(serde_json::json!({
+            "schemaVersion": 1, "productId": "dc10", "liveries": [], "expiresAt": "",
+            "tagRequires": { "DC10-40": "dc10-prem", "MD10": "md10" }
+        }))
+        .unwrap();
+        let livery = |tags: &[&str]| -> Livery {
+            serde_json::from_value(serde_json::json!({
+                "id": "l", "name": "L", "creator": "c", "version": "1.0.0", "description": "",
+                "tags": tags, "archiveUrl": "", "archiveKey": "", "previewUrl": "", "packageDirName": "l"
+            }))
+            .unwrap()
+        };
+        let none: &[ProductId] = &[];
+        let prem = &["dc10-prem".to_owned()];
+        assert!(catalog.shown_to(&livery(&[]), none));
+        assert!(catalog.shown_to(&livery(&["DC10-30"]), none));
+        assert!(catalog.shown_to(&livery(&["DC10-30", "DC10-40"]), none));
+        assert!(!catalog.shown_to(&livery(&["DC10-40"]), none));
+        assert!(!catalog.shown_to(&livery(&["dc10-40", "MD10"]), none));
+        assert!(catalog.shown_to(&livery(&["dc10-40", "MD10"]), prem));
+        assert!(!catalog.shown_to(&livery(&["MD10"]), prem));
+        let without: LiveryCatalog = serde_json::from_value(serde_json::json!({
+            "schemaVersion": 1, "productId": "dc10", "liveries": [], "expiresAt": ""
+        }))
+        .unwrap();
+        assert!(without.tag_requires.is_empty());
+        assert!(without.shown_to(&livery(&["MD10"]), none));
     }
 
     #[test]

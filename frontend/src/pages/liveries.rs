@@ -3,7 +3,8 @@
 
 use infinity_ipc::catalog::Livery;
 use infinity_ipc::commands as cmd;
-use infinity_ipc::dto::{Channel, livery_job_id};
+use infinity_ipc::dto::{Channel, LiveryView, livery_job_id};
+use infinity_ui::icons::IconData;
 use infinity_ui::prelude::*;
 use leptos_router::hooks::use_params_map;
 
@@ -12,9 +13,48 @@ use super::{ErrorNote, Page};
 use crate::editorial::{EYEBROW, HoverRule, PageHead, SectionLabel};
 use crate::ipc;
 use crate::routes;
-use crate::state::use_app;
+use crate::state::{AppState, use_app};
+
+const TWO: IconData =
+    IconData::new(r#"<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M12 3v18"/>"#);
+const FOUR: IconData = IconData::new(
+    r#"<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M7.5 3v18"/><path d="M12 3v18"/><path d="M16.5 3v18"/>"#,
+);
+const LIST: IconData = IconData::new(
+    r#"<path d="M3 6h.01"/><path d="M3 12h.01"/><path d="M3 18h.01"/><path d="M8 6h13"/><path d="M8 12h13"/><path d="M8 18h13"/>"#,
+);
+
+/// Which liveries the page lists, by whether they are installed.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Show {
+    #[default]
+    All,
+    Installed,
+    NotInstalled,
+}
+
+impl Show {
+    /// What the heading counts.
+    fn heading(self, count: usize) -> &'static str {
+        match self {
+            Self::All if count == 1 => "livery",
+            Self::All => "liveries",
+            Self::Installed => "installed",
+            Self::NotInstalled => "not installed",
+        }
+    }
+
+    fn nothing(self) -> &'static str {
+        match self {
+            Self::All => "No liveries match.",
+            Self::Installed => "No installed liveries match.",
+            Self::NotInstalled => "Every matching livery is installed.",
+        }
+    }
+}
 
 /// An aircraft's published liveries, each installable like a product.
+/// Liveries only for variants the account does not own are left out.
 #[component]
 pub(crate) fn Liveries() -> impl IntoView {
     let app = use_app();
@@ -25,25 +65,34 @@ pub(crate) fn Liveries() -> impl IntoView {
         async move { ipc::invoke::<cmd::CatalogLiveries>(&product).await }
     });
     let filter = RwSignal::new(String::new());
+    let show = RwSignal::new(Show::default());
     let channel = app.channel();
+    let layout = Memo::new(move |_| app.prefs.with(|p| p.livery_view));
+    let owned = Memo::new(move |_| {
+        app.entitlements
+            .with(|e| e.as_ref().map(|e| e.products.clone()).unwrap_or_default())
+    });
 
     view! {
         <Page>
-            <PageHead eyebrow="Infinity / Liveries" title="Livery" accent="manager." />
-            <div class="mb-10 flex items-center gap-4">
+            <PageHead eyebrow="Infinity / Liveries" title="Livery" accent="Manager." />
+            <div class="mb-10 flex flex-wrap items-center gap-4">
                 <Button variant=Variant::Ghost href=routes::LIBRARY icon=icons::ARROW_LEFT>
                     "Library"
                 </Button>
-                <div class="max-w-sm flex-1">
+                <div class="max-w-sm min-w-56 flex-1">
                     <TextInput
                         value=filter
                         on_input=Callback::new(move |v| filter.set(v))
-                        placeholder="Filter by name, creator or tag"
+                        placeholder="Filter by name, creator, tag or aircraft"
                         icon=icons::SEARCH
                     />
                 </div>
+                <div class="ml-auto flex flex-wrap items-center gap-6">
+                    <ShowPicker show=show />
+                    <ViewPicker app=app current=layout />
+                </div>
             </div>
-            <SectionLabel num="01" label="Available" />
             <Suspense fallback=|| view! { <Skeleton class="h-64 w-full" /> }>
                 {move || {
                     catalog
@@ -51,35 +100,68 @@ pub(crate) fn Liveries() -> impl IntoView {
                         .map(|result| match result {
                             Ok(catalog) => {
                                 let needle = filter.get().to_lowercase();
+                                let owned = owned.get();
+                                let show = show.get();
+                                let aircraft = catalog.product_id.clone();
+                                // Read only when it filters, so an install finishing
+                                // under All does not redraw every card.
+                                let installed: Vec<String> = match show {
+                                    Show::All => Vec::new(),
+                                    _ => app.installed.with(|all| all.iter().map(|p| p.product_id.clone()).collect()),
+                                };
+                                let wanted = |l: &Livery| match show {
+                                    Show::All => true,
+                                    Show::Installed => installed.contains(&livery_job_id(&aircraft, &l.id)),
+                                    Show::NotInstalled => !installed.contains(&livery_job_id(&aircraft, &l.id)),
+                                };
                                 let shown: Vec<Livery> = catalog
                                     .liveries
-                                    .into_iter()
-                                    .filter(|l| matches(l, &needle))
+                                    .iter()
+                                    .filter(|l| catalog.shown_to(l, &owned) && matches(l, &needle) && wanted(l))
+                                    .cloned()
                                     .collect();
+                                let heading = view! {
+                                    <SectionLabel num=shown.len().to_string() label=show.heading(shown.len()) />
+                                };
                                 if shown.is_empty() {
                                     return view! {
+                                        {heading}
                                         <p class="border-t border-white/10 py-10 font-light text-white/55">
-                                            "No liveries match."
+                                            {show.nothing()}
                                         </p>
                                     }
                                         .into_any();
                                 }
-                                let aircraft = catalog.product_id;
+                                let channel = channel.get_untracked();
+                                let layout = layout.get();
+                                let items = shown
+                                    .into_iter()
+                                    .map(|l| match layout {
+                                        LiveryView::List => {
+                                            view! { <LiveryRow aircraft=aircraft.clone() livery=l channel=channel /> }
+                                                .into_any()
+                                        }
+                                        _ => {
+                                            view! {
+                                                <LiveryCard
+                                                    aircraft=aircraft.clone()
+                                                    livery=l
+                                                    channel=channel
+                                                    compact=layout == LiveryView::Four
+                                                />
+                                            }
+                                                .into_any()
+                                        }
+                                    })
+                                    .collect_view();
+                                let class = match layout {
+                                    LiveryView::Two => "grid gap-10 md:grid-cols-2",
+                                    LiveryView::Four => "grid gap-8 sm:grid-cols-2 xl:grid-cols-4",
+                                    LiveryView::List => "flex flex-col",
+                                };
                                 view! {
-                                    <div class="grid gap-10 md:grid-cols-2">
-                                        {shown
-                                            .into_iter()
-                                            .map(|l| {
-                                                view! {
-                                                    <LiveryCard
-                                                        aircraft=aircraft.clone()
-                                                        livery=l
-                                                        channel=channel.get_untracked()
-                                                    />
-                                                }
-                                            })
-                                            .collect_view()}
-                                    </div>
+                                    {heading}
+                                    <div class=class>{items}</div>
                                 }
                                     .into_any()
                             }
@@ -91,16 +173,142 @@ pub(crate) fn Liveries() -> impl IntoView {
     }
 }
 
+/// A label and its row of [`Choice`]s, one of them pressed.
+#[component]
+fn Segmented(id: &'static str, label: &'static str, children: Children) -> impl IntoView {
+    view! {
+        <div class="flex items-center gap-3">
+            <span id=id class=cn!(EYEBROW, "text-white/40")>
+                {label}
+            </span>
+            <div class="flex overflow-hidden rounded-sm border border-white/10" role="group" aria-labelledby=id>
+                {children()}
+            </div>
+        </div>
+    }
+}
+
+#[component]
+fn Choice(
+    #[prop(into)] selected: Signal<bool>,
+    on_click: Callback<()>,
+    #[prop(optional)] icon: Option<IconData>,
+    label: &'static str,
+) -> impl IntoView {
+    view! {
+        <button
+            type="button"
+            aria-pressed=move || selected.get().to_string()
+            class=move || {
+                cn!(
+                    "flex h-9 items-center gap-2 px-3 text-xs transition-colors",
+                    if selected.get() { "bg-white/15 text-white" } else { "text-white/50 hover:text-white/80" },
+                )
+            }
+            on:click=move |_| on_click.run(())
+        >
+            {icon.map(|icon| view! { <Icon icon=icon class="h-4 w-4" /> })}
+            {label}
+        </button>
+    }
+}
+
+/// Show: every livery, or only those installed or not. Not remembered.
+#[component]
+fn ShowPicker(show: RwSignal<Show>) -> impl IntoView {
+    let choice = move |value: Show, label: &'static str| {
+        view! {
+            <Choice
+                selected=Signal::derive(move || show.get() == value)
+                on_click=Callback::new(move |()| show.set(value))
+                label=label
+            />
+        }
+    };
+    view! {
+        <Segmented id="livery-show" label="Show">
+            {choice(Show::All, "All")}
+            {choice(Show::Installed, "Installed")}
+            {choice(Show::NotInstalled, "Not installed")}
+        </Segmented>
+    }
+}
+
+/// View by: two per row, four per row, or a list; remembered in preferences.
+#[component]
+fn ViewPicker(app: AppState, current: Memo<LiveryView>) -> impl IntoView {
+    let error = RwSignal::new(None);
+    let pick = move |view: LiveryView| {
+        let mut prefs = app.prefs.get_untracked();
+        if prefs.livery_view == view {
+            return;
+        }
+        prefs.livery_view = view;
+        app.prefs.set(prefs.clone());
+        leptos::task::spawn_local(async move {
+            error.set(ipc::invoke::<cmd::PrefsSave>(&prefs).await.err());
+        });
+    };
+    let choice = move |view: LiveryView, icon: IconData, label: &'static str| {
+        view! {
+            <Choice
+                selected=Signal::derive(move || current.get() == view)
+                on_click=Callback::new(move |()| pick(view))
+                icon=icon
+                label=label
+            />
+        }
+    };
+    view! {
+        {move || error.get().map(|e| view! { <ErrorNote error=e /> })}
+        <Segmented id="livery-view-by" label="View by">
+            {choice(LiveryView::Two, TWO, "2 per row")}
+            {choice(LiveryView::Four, FOUR, "4 per row")}
+            {choice(LiveryView::List, LIST, "List")}
+        </Segmented>
+    }
+}
+
 fn matches(livery: &Livery, needle: &str) -> bool {
     needle.is_empty()
         || [&livery.name, &livery.creator]
             .into_iter()
             .chain(&livery.tags)
+            .chain(&livery.contents)
             .any(|s| s.to_lowercase().contains(needle))
 }
 
+/// The aircraft a livery package holds, one a line.
 #[component]
-fn LiveryCard(aircraft: String, livery: Livery, channel: Channel) -> impl IntoView {
+fn Contents(contents: Vec<String>, #[prop(optional)] compact: bool) -> impl IntoView {
+    (!contents.is_empty()).then(|| {
+        view! {
+            <div class="mt-3">
+                <p class=cn!("mb-1", EYEBROW, "text-white/40")>"Contents"</p>
+                <ul class=cn!(
+                    "flex flex-col gap-0.5 font-light text-white/70",
+                    if compact { "text-xs" } else { "text-sm" },
+                )>
+                    {contents.into_iter().map(|c| view! { <li>{c}</li> }).collect_view()}
+                </ul>
+            </div>
+        }
+    })
+}
+
+#[component]
+fn Tags(tags: Vec<String>) -> impl IntoView {
+    (!tags.is_empty()).then(|| {
+        view! {
+            <div class="mt-3 flex flex-wrap gap-1.5">
+                {tags.into_iter().map(|t| view! { <Badge>{t}</Badge> }).collect_view()}
+            </div>
+        }
+    })
+}
+
+#[component]
+fn LiveryCard(aircraft: String, livery: Livery, channel: Channel, compact: bool) -> impl IntoView {
     let gallery = if livery.gallery_urls.is_empty() {
         vec![livery.preview_url.clone()]
     } else {
@@ -114,9 +322,12 @@ fn LiveryCard(aircraft: String, livery: Livery, channel: Channel) -> impl IntoVi
     };
 
     view! {
-        <article class="group relative flex flex-col border-t border-white/10 pt-6">
+        <article class=cn!("group relative flex flex-col border-t border-white/10", if compact { "pt-4" } else { "pt-6" })>
             <HoverRule />
-            <div class="relative mb-5 aspect-video overflow-hidden rounded-sm border border-white/10 bg-white/5">
+            <div class=cn!(
+                "relative aspect-video overflow-hidden rounded-sm border border-white/10 bg-white/5",
+                if compact { "mb-3" } else { "mb-5" },
+            )>
                 <img
                     src=move || gallery.with_value(|g| g.get(shown.get()).cloned().unwrap_or_default())
                     alt=livery.name.clone()
@@ -137,23 +348,47 @@ fn LiveryCard(aircraft: String, livery: Livery, channel: Channel) -> impl IntoVi
                     })}
             </div>
             <p class=cn!("mb-2", EYEBROW)>{format!("{} · v{}", livery.creator, livery.version)}</p>
-            <h2 class="text-xl font-medium tracking-tight">{livery.name.clone()}</h2>
-            <p class="mt-2 line-clamp-3 text-sm font-light text-white/65">{livery.description.clone()}</p>
-            {(!livery.tags.is_empty())
-                .then(|| {
-                    let tags = livery.tags.clone();
-                    view! {
-                        <div class="mt-3 flex flex-wrap gap-1.5">
-                            {tags.into_iter().map(|t| view! { <Badge>{t}</Badge> }).collect_view()}
-                        </div>
-                    }
-                })}
+            <h2 class=cn!("font-medium tracking-tight", if compact { "text-base" } else { "text-xl" })>{livery.name.clone()}</h2>
+            <p class=cn!(
+                "mt-2 font-light text-white/65",
+                if compact { "line-clamp-2 text-xs" } else { "line-clamp-3 text-sm" },
+            )>{livery.description.clone()}</p>
+            <Contents contents=livery.contents.clone() compact=compact />
+            <Tags tags=livery.tags.clone() />
             <InstallControls
                 id=livery_job_id(&aircraft, &livery.id)
                 name=livery.name.clone()
                 latest=livery.version.clone()
                 channel=channel
             />
+        </article>
+    }
+}
+
+/// One livery a line: its picture, what it is, and its install button.
+#[component]
+fn LiveryRow(aircraft: String, livery: Livery, channel: Channel) -> impl IntoView {
+    view! {
+        <article class="group relative grid gap-6 border-t border-white/10 py-5 md:grid-cols-[12rem_1fr_18rem]">
+            <HoverRule />
+            <div class="aspect-video overflow-hidden rounded-sm border border-white/10 bg-white/5">
+                <img src=livery.preview_url.clone() alt=livery.name.clone() class="h-full w-full object-cover" />
+            </div>
+            <div class="min-w-0">
+                <p class=cn!("mb-1", EYEBROW)>{format!("{} · v{}", livery.creator, livery.version)}</p>
+                <h2 class="text-lg font-medium tracking-tight">{livery.name.clone()}</h2>
+                <p class="mt-1 line-clamp-2 text-sm font-light text-white/65">{livery.description.clone()}</p>
+                <Contents contents=livery.contents.clone() compact=true />
+                <Tags tags=livery.tags.clone() />
+            </div>
+            <div class="[&>div]:mt-0">
+                <InstallControls
+                    id=livery_job_id(&aircraft, &livery.id)
+                    name=livery.name.clone()
+                    latest=livery.version.clone()
+                    channel=channel
+                />
+            </div>
         </article>
     }
 }

@@ -164,6 +164,9 @@ pub struct Preferences {
     /// not name follow in catalog order; empty is catalog order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub library_order: Vec<String>,
+    /// How an aircraft's liveries are laid out.
+    #[serde(default, skip_serializing_if = "LiveryView::is_default")]
+    pub livery_view: LiveryView,
     #[serde(flatten)]
     pub rest: serde_json::Map<String, serde_json::Value>,
 }
@@ -206,6 +209,25 @@ pub enum CloseBehavior {
 impl CloseBehavior {
     pub fn is_default(&self) -> bool {
         *self == Self::Ask
+    }
+}
+
+/// [`Preferences::livery_view`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LiveryView {
+    /// Two large cards a row.
+    #[default]
+    Two,
+    /// Four smaller cards a row.
+    Four,
+    /// One livery a line.
+    List,
+}
+
+impl LiveryView {
+    pub fn is_default(&self) -> bool {
+        *self == Self::Two
     }
 }
 
