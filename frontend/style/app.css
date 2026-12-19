@@ -70,6 +70,14 @@ textarea,
     }
 }
 
+/* infinity-ui's page entrance holds its last frame, and a `transform` or
+   `filter` there, even one that does nothing, makes the page what the
+   `position: fixed` dialogs inside it are placed against: they centred on
+   the whole page, out of sight on a long one, instead of on the window. */
+div.iui-animate-page {
+    animation-fill-mode: backwards;
+}
+
 nav.app-nav [data-topnav-tab] {
     border-radius: 0;
     background: transparent;
