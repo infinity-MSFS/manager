@@ -75,7 +75,9 @@ pub(crate) async fn installed_uninstall(
             format!("{args} is not installed"),
         )
     })?;
+    let scripts = crate::gsx::before_uninstall(&package).await;
     installer.uninstall(&package).await?;
+    crate::gsx::after_uninstall(&app, scripts).await;
     emit::<InstalledChanged>(&app, &registry.list().await?);
     Ok(())
 }

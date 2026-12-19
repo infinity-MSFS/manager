@@ -30,6 +30,7 @@ pub mod depot;
 mod download;
 mod error;
 mod extract;
+pub mod gsx;
 mod inspect;
 mod job;
 pub mod manifest;

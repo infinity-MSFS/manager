@@ -13,6 +13,7 @@ mod efb_enroute;
 mod efb_presence;
 mod equipment;
 mod events;
+mod gsx;
 mod paths;
 mod presets;
 mod recheck;
@@ -187,6 +188,7 @@ impl Builder {
                 recheck::on_focus(app.handle());
                 start_sim_services(app.handle());
                 presets::on_startup(app.handle());
+                gsx::apply(app.handle());
                 Ok(())
             })
             .build(context)?
@@ -245,6 +247,7 @@ fn forward_jobs(app: &tauri::AppHandle, installer: &Installer, registry: Arc<Ins
             events::emit::<JobChanged>(&app, &job);
             if job.phase == JobPhase::Completed {
                 presets::after_job(&app, job.product_id.clone(), job.channel);
+                gsx::apply(&app);
                 match registry.list().await {
                     Ok(installed) => events::emit::<InstalledChanged>(&app, &installed),
                     Err(e) => tracing::warn!(error = %e, "could not read installed products"),
