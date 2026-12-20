@@ -1616,7 +1616,7 @@ dependencies = [
 [[package]]
 name = "flir-env"
 version = "0.1.0"
-source = "git+https://github.com/infinity-MSFS/infinity-flir.git?rev=cd258a446d3bdf6ba97cc6132e650cf54bb56d22#cd258a446d3bdf6ba97cc6132e650cf54bb56d22"
+source = "git+https://github.com/infinity-MSFS/infinity-flir.git?rev=6424084ce0dc156a0a87ea93090a5d9b824dd600#6424084ce0dc156a0a87ea93090a5d9b824dd600"
 dependencies = [
  "flir-types",
 ]
@@ -1624,7 +1624,7 @@ dependencies = [
 [[package]]
 name = "flir-pipeline"
 version = "0.1.0"
-source = "git+https://github.com/infinity-MSFS/infinity-flir.git?rev=cd258a446d3bdf6ba97cc6132e650cf54bb56d22#cd258a446d3bdf6ba97cc6132e650cf54bb56d22"
+source = "git+https://github.com/infinity-MSFS/infinity-flir.git?rev=6424084ce0dc156a0a87ea93090a5d9b824dd600#6424084ce0dc156a0a87ea93090a5d9b824dd600"
 dependencies = [
  "flir-env",
  "flir-scene",
@@ -1635,7 +1635,7 @@ dependencies = [
 [[package]]
 name = "flir-scene"
 version = "0.1.0"
-source = "git+https://github.com/infinity-MSFS/infinity-flir.git?rev=cd258a446d3bdf6ba97cc6132e650cf54bb56d22#cd258a446d3bdf6ba97cc6132e650cf54bb56d22"
+source = "git+https://github.com/infinity-MSFS/infinity-flir.git?rev=6424084ce0dc156a0a87ea93090a5d9b824dd600#6424084ce0dc156a0a87ea93090a5d9b824dd600"
 dependencies = [
  "flir-env",
  "flir-sensor",
@@ -1646,7 +1646,7 @@ dependencies = [
 [[package]]
 name = "flir-sensor"
 version = "0.1.0"
-source = "git+https://github.com/infinity-MSFS/infinity-flir.git?rev=cd258a446d3bdf6ba97cc6132e650cf54bb56d22#cd258a446d3bdf6ba97cc6132e650cf54bb56d22"
+source = "git+https://github.com/infinity-MSFS/infinity-flir.git?rev=6424084ce0dc156a0a87ea93090a5d9b824dd600#6424084ce0dc156a0a87ea93090a5d9b824dd600"
 dependencies = [
  "flir-types",
 ]
@@ -1654,7 +1654,7 @@ dependencies = [
 [[package]]
 name = "flir-stream"
 version = "0.1.0"
-source = "git+https://github.com/infinity-MSFS/infinity-flir.git?rev=cd258a446d3bdf6ba97cc6132e650cf54bb56d22#cd258a446d3bdf6ba97cc6132e650cf54bb56d22"
+source = "git+https://github.com/infinity-MSFS/infinity-flir.git?rev=6424084ce0dc156a0a87ea93090a5d9b824dd600#6424084ce0dc156a0a87ea93090a5d9b824dd600"
 dependencies = [
  "base64 0.22.1",
  "miniz_oxide 0.8.9",
@@ -1664,7 +1664,7 @@ dependencies = [
 [[package]]
 name = "flir-types"
 version = "0.1.0"
-source = "git+https://github.com/infinity-MSFS/infinity-flir.git?rev=cd258a446d3bdf6ba97cc6132e650cf54bb56d22#cd258a446d3bdf6ba97cc6132e650cf54bb56d22"
+source = "git+https://github.com/infinity-MSFS/infinity-flir.git?rev=6424084ce0dc156a0a87ea93090a5d9b824dd600#6424084ce0dc156a0a87ea93090a5d9b824dd600"
 
 [[package]]
 name = "fnv"

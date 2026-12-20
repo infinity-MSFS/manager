@@ -148,6 +148,19 @@ impl Demand {
             .map(|s| s.report.clone())
     }
 
+    /// The newest frame stream EVERY gauge wanting a picture takes
+    /// (`StateReport::proto`): 0 if any of them predates the event stream,
+    /// or none is asking.
+    pub fn proto(&mut self, now: Instant) -> u32 {
+        self.prune(now);
+        self.sources
+            .values()
+            .filter(|s| s.report.active)
+            .map(|s| s.report.proto)
+            .min()
+            .unwrap_or(0)
+    }
+
     /// When any gauge last reported.
     pub fn last_report(&self) -> Option<Instant> {
         self.last_report
@@ -200,7 +213,29 @@ mod tests {
             polarity: 0,
             env: Default::default(),
             source: source.into(),
+            proto: 0,
         }
+    }
+
+    /// The event stream is used only when every gauge that wants a picture
+    /// takes it; a stowed gauge has no say.
+    #[test]
+    fn the_stream_protocol_is_the_oldest_of_the_gauges_asking() {
+        let t = Instant::now();
+        let mut d = Demand::default();
+        assert_eq!(d.proto(t), 0, "nobody asking");
+        let with = |source: &str, active, proto| StateReport {
+            proto,
+            ..report(source, active)
+        };
+        d.report(with("capt", true, 2), t);
+        assert_eq!(d.proto(t), 2);
+        d.report(with("fo", false, 0), t);
+        assert_eq!(d.proto(t), 2, "a stowed old gauge does not count");
+        d.report(with("fo", true, 0), t);
+        assert_eq!(d.proto(t), 0, "an old gauge wants the picture too");
+        d.report(with("fo", true, 2), t);
+        assert_eq!(d.proto(t), 2);
     }
 
     #[test]

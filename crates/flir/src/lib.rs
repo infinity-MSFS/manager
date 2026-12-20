@@ -10,8 +10,13 @@
 //! engine thread: pose feed -> camera; frame -> flir-pipeline (scene + sensor)
 //!   -> centre square (the HUD's field) -> gray `size x size` -> latest frame
 //!   v
-//! the sim-tools plugin: flir-stream chunks -> bridge -> Coherent relay -> HUD
+//! the sim-tools plugin: flir-stream frames -> bridge -> Coherent relay -> HUD
 //! ```
+//!
+//! The picture leaves here CLEAN ([`Developed`]): the sensor's temporal
+//! noise is named, not baked in, because noise is most of what a frame costs
+//! to send. Whoever shows the picture adds it (`flir_stream::Grain`): the
+//! gauge, the preview here, and the sender for a gauge on the older stream.
 //!
 //! The picture comes from a dedicated camera fixed to the airframe, looking
 //! down the HUD's boresight with the HUD's field of view. The HUD is
@@ -87,7 +92,7 @@ struct Shared {
     unloaded: Condvar,
     settings: Mutex<FlirSettings>,
     diag: Mutex<FlirDiag>,
-    preview: Mutex<Option<Arc<Frame>>>,
+    preview: Mutex<Option<Arc<Developed>>>,
     /// Recent history, for a crash report.
     timeline: Mutex<crash::Timeline>,
     app_data_dir: PathBuf,
@@ -121,12 +126,35 @@ impl Drop for Owner {
     }
 }
 
+/// One developed picture.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Developed {
+    /// The picture, without the sensor's temporal noise.
+    pub frame: Frame,
+    /// That noise, for whoever shows the picture to add
+    /// (`flir_stream::Grain::strength`); 0 for none.
+    pub grain: u16,
+    /// The newest frame stream EVERY gauge asking takes
+    /// (`StateReport::proto`): the sender uses the event stream only when
+    /// all of them do.
+    pub proto: u32,
+}
+
+impl Developed {
+    /// The picture as it is shown: with its noise.
+    pub fn baked(&self) -> Frame {
+        let mut frame = self.frame.clone();
+        flir_stream::Grain::new(self.grain).bake(frame.seq, frame.width as usize, &mut frame.data);
+        frame
+    }
+}
+
 /// Cheap to clone.
 #[derive(Clone)]
 pub struct FlirEngine {
     shared: Arc<Shared>,
     _owner: Arc<Owner>,
-    frames: watch::Receiver<Option<Arc<Frame>>>,
+    frames: watch::Receiver<Option<Arc<Developed>>>,
 }
 
 impl std::fmt::Debug for FlirEngine {
@@ -220,20 +248,21 @@ impl FlirEngine {
     }
 
     /// The latest developed frame (latest wins).
-    pub fn frames(&self) -> watch::Receiver<Option<Arc<Frame>>> {
+    pub fn frames(&self) -> watch::Receiver<Option<Arc<Developed>>> {
         self.frames.clone()
     }
 
-    pub fn preview(&self) -> Option<Arc<Frame>> {
+    pub fn preview(&self) -> Option<Arc<Developed>> {
         lock(&self.shared.preview).clone()
     }
 
     /// The latest frame as a PNG data URL, unless it is `after_seq`.
     /// Blocking (PNG encoding).
     pub fn preview_png(&self, tinted: bool, after_seq: Option<u64>) -> Result<Option<FlirPreview>> {
-        let Some(frame) = self.preview().filter(|f| Some(f.seq) != after_seq) else {
+        let Some(developed) = self.preview().filter(|f| Some(f.frame.seq) != after_seq) else {
             return Ok(None);
         };
+        let frame = developed.baked();
         let png = encode_png(&frame, tinted)?;
         Ok(Some(FlirPreview {
             seq: frame.seq,
@@ -356,7 +385,7 @@ fn first_seq() -> u64 {
 mod worker {
     use super::*;
 
-    pub(super) fn run(shared: &Shared, _tx: &watch::Sender<Option<Arc<Frame>>>) {
+    pub(super) fn run(shared: &Shared, _tx: &watch::Sender<Option<Arc<Developed>>>) {
         lock(&shared.diag).state = FlirState::Unsupported;
         info!("flir: the nose camera needs Windows; engine idle");
     }
@@ -370,6 +399,7 @@ mod worker {
 
     use flir_pipeline::decode::{self, ROLE_COLOR, ROLE_DEPTH};
     use flir_pipeline::{CloudParams, Pipeline};
+    use flir_stream::grain::strength_for_sigma;
     use infinity_viewports_host::camera::CameraLink;
     use infinity_viewports_host::geo::aircraft_pose;
     use infinity_viewports_host::simvars::AircraftFeed;
@@ -409,7 +439,20 @@ mod worker {
     const ATTACH_RETRY: Duration = Duration::from_secs(3);
     /// A bridge heartbeat that stops this long means the sim went away.
     const HEARTBEAT_LOST: Duration = Duration::from_secs(4);
+    /// The longest the engine goes between looks at the sim: the camera's
+    /// pose is written at least this often.
     const TICK: Duration = Duration::from_millis(8);
+    /// How often the stream is looked at once its next frame is due. A look
+    /// costs a copy of the stream's layers (about a millisecond), new frame
+    /// or not, which is why it is not simply looked at all the time.
+    const FAST_POLL: Duration = Duration::from_millis(1);
+    /// How long before a frame is due the fast looks start.
+    const POLL_EARLY: Duration = Duration::from_micros(2500);
+    /// A gap between frames this long is not the stream's cadence (it
+    /// stopped, or the sim hitched).
+    const CADENCE_BREAK: Duration = Duration::from_millis(250);
+    /// The cadence assumed before two frames have been seen.
+    const CADENCE_GUESS: Duration = Duration::from_millis(33);
     const IDLE_POLL: Duration = Duration::from_millis(500);
     const FEET_TO_M: f64 = 0.3048;
 
@@ -463,12 +506,16 @@ mod worker {
 
     struct Worker<'a> {
         shared: &'a Shared,
-        tx: &'a watch::Sender<Option<Arc<Frame>>>,
+        tx: &'a watch::Sender<Option<Arc<Developed>>>,
         session: Option<Session>,
         feed: AircraftFeed,
         pipeline: Pipeline,
         next_attach: Instant,
+        /// The frame-rate cap: the earliest the next frame is developed.
         next_frame: Instant,
+        /// When the stream's last frame was seen, and the smoothed gap
+        /// between its frames: when to look for the next one.
+        cadence: Option<(Instant, Duration)>,
         seq: u64,
         fps_window: (Instant, u32),
         /// Re-injections for a lost nose view that did not bring it back.
@@ -488,7 +535,7 @@ mod worker {
         last_nose: Option<u16>,
     }
 
-    pub(super) fn run(shared: &Shared, tx: &watch::Sender<Option<Arc<Frame>>>) {
+    pub(super) fn run(shared: &Shared, tx: &watch::Sender<Option<Arc<Developed>>>) {
         let mut w = Worker {
             shared,
             tx,
@@ -497,6 +544,7 @@ mod worker {
             pipeline: Pipeline::default(),
             next_attach: Instant::now(),
             next_frame: Instant::now(),
+            cadence: None,
             seq: first_seq(),
             fps_window: (Instant::now(), 0),
             nose_resets: 0,
@@ -600,7 +648,7 @@ mod worker {
         fn step(&mut self) {
             self.check_watch();
             let now = Instant::now();
-            let (request, release, sources) = {
+            let (request, release, sources, proto) = {
                 let mut c = lock(&self.shared.control);
                 let asked = std::mem::take(&mut c.unload);
                 let since = self.session.as_ref().map_or(now, |s| s.since);
@@ -612,7 +660,12 @@ mod worker {
                 } else {
                     due.filter(|_| self.session.is_some())
                 };
-                (c.demand.request(now), release, c.demand.sources(now))
+                (
+                    c.demand.request(now),
+                    release,
+                    c.demand.sources(now),
+                    c.demand.proto(now),
+                )
             };
             {
                 let mut d = lock(&self.shared.diag);
@@ -654,8 +707,24 @@ mod worker {
                 self.release(Release::Rebuilt);
                 return;
             }
-            self.tick(&report);
-            std::thread::sleep(TICK);
+            self.tick(&report, proto);
+            std::thread::sleep(self.poll_wait(Instant::now()));
+        }
+
+        /// How long to sleep before looking at the stream again: until just
+        /// before its next frame is due, then briefly, so a frame is picked
+        /// up within a millisecond or two of the sim publishing it.
+        fn poll_wait(&self, now: Instant) -> Duration {
+            poll_wait_with(self.cadence, now, (TICK, FAST_POLL, POLL_EARLY))
+        }
+
+        /// A frame arrived from the stream at `now`.
+        fn note_arrival(&mut self, now: Instant) {
+            self.cadence = Some(next_cadence_with(
+                self.cadence,
+                now,
+                (CADENCE_GUESS, CADENCE_BREAK),
+            ));
         }
 
         /// The DLLs the running copies came from changed on disk.
@@ -1064,7 +1133,7 @@ mod worker {
             .sanitized()
         }
 
-        fn tick(&mut self, report: &StateReport) {
+        fn tick(&mut self, report: &StateReport, proto: u32) {
             let settings = lock(&self.shared.settings).clone();
             self.feed.poll();
             let pose = self.pose(&settings);
@@ -1247,47 +1316,65 @@ mod worker {
             let Some(frame) = reader.read_new() else {
                 return;
             };
-            if Instant::now() < self.next_frame {
+            let now = Instant::now();
+            self.note_arrival(now);
+            // The frame-rate cap. A frame a little early still goes (the
+            // stream's own cadence jitters by milliseconds, and a cap equal
+            // to it must not drop every other frame), and the clock is not
+            // restarted by each frame, so the average holds.
+            let interval = Duration::from_secs_f32(1.0 / settings.max_fps.max(1.0));
+            if now + interval / 4 < self.next_frame {
                 return;
             }
-            let interval = Duration::from_secs_f32(1.0 / settings.max_fps.max(1.0));
-            self.next_frame = Instant::now() + interval;
+            self.next_frame = (self.next_frame + interval).max(now);
 
             let Some(depth_layer) = frame.layers.iter().find(|l| l.role == ROLE_DEPTH) else {
                 return;
             };
             let (w, h) = (depth_layer.width as usize, depth_layer.height as usize);
-            let Some(depth) = decode::depth_f32(w, h, &depth_layer.bytes) else {
-                return;
-            };
-            let rgb = frame
+            let colour = frame
                 .layers
                 .iter()
                 .find(|l| l.role == ROLE_COLOR)
                 .filter(|c| c.width as usize == w && c.height as usize == h)
-                .and_then(|c| decode::linear_rgb(c.format, w, h, &c.bytes));
+                .map(|c| (c.format, &c.bytes[..]));
 
             let started = Instant::now();
             let pose_pos = sample.map(|x| (x.lat_deg, x.lon_deg, x.alt_ft * FEET_TO_M));
             let env = env::to_wire(&report.env, pose_pos, unix_now());
-            self.pipeline.params = settings::sensor_params(&settings.sensor, report.polarity);
+            // The picture is developed without its temporal noise, which
+            // goes with it as a number for whoever shows it to add.
+            let mut params = settings::sensor_params(&settings.sensor, report.polarity);
+            let grain = if params.noise != 0 {
+                strength_for_sigma(params.noise_sigma)
+            } else {
+                0
+            };
+            params.noise_sigma = 0.0;
+            self.pipeline.params = params;
             self.pipeline.clouds = CloudParams {
                 enabled: settings.clouds,
                 alt_m: settings.cloud_alt_m,
                 ..CloudParams::default()
             };
             let size = report.size.clamp(MIN_SIZE, flir_stream::MAX_SIZE) as usize;
+            // Straight from the layers' bytes: only the centre square the
+            // display shows is decoded at all.
             let gray = self
                 .pipeline
-                .develop_square(&depth, w, h, rgb.as_deref(), &env, size);
+                .develop_layers(&depth_layer.bytes, colour, w, h, &env, size);
             let develop_ms = started.elapsed().as_secs_f32() * 1000.0;
 
             self.seq = self.seq.max(first_seq()).wrapping_add(1);
-            let out = Arc::new(Frame {
-                seq: self.seq,
-                width: gray.w as u32,
-                height: gray.h as u32,
-                data: gray.data,
+            let out = Arc::new(Developed {
+                frame: Frame {
+                    seq: self.seq,
+                    width: gray.w as u32,
+                    height: gray.h as u32,
+                    data: gray.data,
+                },
+                grain,
+                proto,
             });
             *lock(&self.shared.preview) = Some(Arc::clone(&out));
             let _ = self.tx.send(Some(out));
@@ -1309,9 +1396,122 @@ mod worker {
     }
 }
 
+/// How long the engine sleeps before looking at the stream again, given
+/// when its last frame was seen and the gap between its frames. `longest`
+/// while nothing is known or a frame is long overdue; `early` ahead of a
+/// due frame the looks come every `fast`.
+fn poll_wait_with(
+    cadence: Option<(Instant, Duration)>,
+    now: Instant,
+    (longest, fast, early): (Duration, Duration, Duration),
+) -> Duration {
+    let Some((at, period)) = cadence else {
+        return longest;
+    };
+    let due = at + period;
+    if now + early < due {
+        (due - early).saturating_duration_since(now).min(longest)
+    } else if now < due + period {
+        fast
+    } else {
+        longest
+    }
+}
+
+/// The stream's cadence after a frame seen at `now`: the gaps smoothed, so
+/// one late frame does not move the estimate far. `guess` before two frames
+/// have been seen, and a gap of `break_after` or more is not a cadence.
+fn next_cadence_with(
+    cadence: Option<(Instant, Duration)>,
+    now: Instant,
+    (guess, break_after): (Duration, Duration),
+) -> (Instant, Duration) {
+    let period = match cadence {
+        Some((at, period)) => {
+            let gap = now.saturating_duration_since(at);
+            if gap < break_after {
+                (period * 3 + gap) / 4
+            } else {
+                period
+            }
+        }
+        None => guess,
+    };
+    (now, period)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const MS: Duration = Duration::from_millis(1);
+    const WAITS: (Duration, Duration, Duration) = (
+        Duration::from_millis(8),
+        Duration::from_millis(1),
+        Duration::from_micros(2500),
+    );
+
+    /// The stream is left alone until just before its next frame is due,
+    /// looked at every millisecond while one is due, and at the slow rate
+    /// again once it is a whole frame late.
+    #[test]
+    fn the_stream_is_polled_fast_only_around_a_due_frame() {
+        let t0 = Instant::now();
+        let cadence = Some((t0, 16 * MS));
+        assert_eq!(poll_wait_with(None, t0, WAITS), 8 * MS);
+        // Just after a frame: the longest sleep, the camera still driven.
+        assert_eq!(poll_wait_with(cadence, t0 + MS, WAITS), 8 * MS);
+        // 10 ms in: sleep to 2.5 ms before the frame is due.
+        assert_eq!(
+            poll_wait_with(cadence, t0 + 10 * MS, WAITS),
+            Duration::from_micros(3500)
+        );
+        for late in [14, 16, 25, 31] {
+            assert_eq!(
+                poll_wait_with(cadence, t0 + late * MS, WAITS),
+                MS,
+                "{late} ms"
+            );
+        }
+        assert_eq!(poll_wait_with(cadence, t0 + 33 * MS, WAITS), 8 * MS);
+    }
+
+    #[test]
+    fn the_cadence_follows_the_stream_and_ignores_a_stall() {
+        let knobs = (33 * MS, 250 * MS);
+        let t0 = Instant::now();
+        let mut c = next_cadence_with(None, t0, knobs);
+        assert_eq!(c, (t0, 33 * MS));
+        let mut t = t0;
+        for _ in 0..40 {
+            t += 16 * MS;
+            c = next_cadence_with(Some(c), t, knobs);
+        }
+        assert!(c.1 >= 16 * MS && c.1 < 17 * MS, "{:?}", c.1);
+        // The sim hitching for a second does not become the cadence.
+        let after = next_cadence_with(Some(c), t + Duration::from_secs(1), knobs);
+        assert_eq!(after.1, c.1);
+    }
+
+    #[test]
+    fn a_developed_picture_bakes_its_noise_for_those_who_show_it_whole() {
+        let clean = Developed {
+            frame: Frame {
+                seq: 9,
+                width: 64,
+                height: 64,
+                data: vec![128; 64 * 64],
+            },
+            grain: 71,
+            proto: 0,
+        };
+        let baked = clean.baked();
+        assert_eq!((baked.seq, baked.width, baked.height), (9, 64, 64));
+        assert_ne!(baked.data, clean.frame.data, "noise added");
+        assert!(baked.data.iter().all(|v| (120..=136).contains(v)));
+        let none = Developed { grain: 0, ..clean };
+        assert_eq!(none.baked(), none.frame);
+    }
 
     #[test]
     fn previews_encode_as_png() {
@@ -1340,8 +1540,8 @@ mod tests {
         let mut s = engine.settings();
         s.max_fps = 100.0;
         engine.set_settings(s, true).unwrap();
-        assert_eq!(engine.settings().max_fps, 30.0);
-        assert_eq!(settings::load(dir.path()).max_fps, 30.0);
+        assert_eq!(engine.settings().max_fps, 60.0);
+        assert_eq!(settings::load(dir.path()).max_fps, 60.0);
         let weak = Arc::downgrade(&engine.shared);
         drop(engine);
         // The worker holds its own reference until it notices the shutdown.

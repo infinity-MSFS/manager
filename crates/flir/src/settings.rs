@@ -18,52 +18,63 @@ pub fn path(app_data_dir: &Path) -> PathBuf {
 
 /// The nose camera on the MD-10 HUD's boresight.
 pub fn default_camera() -> NoseCamera {
+    // The values tuned on the manager's FLIR page (20 Dec 2026): the station,
+    // the field of view and a near clip that drops the aircraft's own nose
+    // out of the picture. Pitch and field of view are the HUD field's
+    // (panel.cfg `hud = 2, 0.0, 3.9, 27.8, 27.8`), the field a tenth wider.
     // TODO_DATA(nose-datum): the turret's station on the MD-10 is not
-    // measured; 20 m ahead of the datum puts the camera near the nose. With
-    // a collimated HUD only the parallax to nearby objects (taxi, flare)
-    // depends on it. Pitch and FOV are the HUD field (panel.cfg
-    // `hud = 2, 0.0, 3.9, 27.8, 27.8`).
+    // measured, and neither is where the model's datum lies.
     NoseCamera {
-        forward_m: 20.0,
-        up_m: -1.5,
-        right_m: 0.0,
+        forward_m: 28.15,
+        up_m: -26.24,
+        right_m: -0.44,
         pitch_deg: -3.9,
         yaw_deg: 0.0,
-        fov_deg: 27.8,
-        near_m: 0.0,
+        fov_deg: 27.9,
+        near_m: 8.45,
     }
 }
 
-/// The pipeline's HUD look.
+/// The HUD's look, as tuned on the manager's FLIR page (20 Dec 2026). It is
+/// not the pipeline's HUD preset: harder gamma and detail, and a gain
+/// control that clips and flattens more and settles faster. No sensor noise.
 pub fn default_look() -> SensorLook {
-    let p = flir_pipeline::hud_params();
     SensorLook {
-        gamma: p.gamma,
-        brightness: p.brightness,
-        detail_gain: p.detail_gain,
-        agc_clip: p.agc_clip,
-        agc_plateau: p.agc_plateau,
-        agc_speed: p.agc_speed,
-        noise_sigma: p.noise_sigma,
+        gamma: 8.0,
+        brightness: 0.52,
+        detail_gain: 4.0,
+        agc_clip: 0.18,
+        agc_plateau: 0.69,
+        agc_speed: 0.67,
+        noise_sigma: 0.0,
     }
 }
 
+/// The fastest the picture is developed and sent: a frame per sim frame at
+/// 60 frames a second. The nose stream publishes no faster than the sim
+/// draws.
+pub const MAX_FPS: f32 = 60.0;
+
+/// What a user without the developer FLIR page runs on: they have no
+/// settings file and no way to make one, so these are the shipped values,
+/// not a starting point.
 pub fn defaults() -> FlirSettings {
     FlirSettings {
         dll_source: DllSource::Bundled,
         dll_dir: None,
         bridge_dll: None,
         core_dll: None,
-        max_fps: 15.0,
-        quant: 2,
+        max_fps: MAX_FPS,
+        quant: 1,
         camera: default_camera(),
         sensor: default_look(),
         clouds: true,
-        cloud_alt_m: 3000.0,
+        cloud_alt_m: 5100.0,
         // MSFS reports pitch positive nose down and bank positive left; the
         // pose builder wants nose up and right wing down. Bank was flown in
         // the MD-10: uninverted, the picture banked with the aircraft
-        // instead of holding the horizon.
+        // instead of holding the horizon. Both inverted is the setting in
+        // use (20 Dec 2026).
         invert_pitch: true,
         invert_bank: true,
     }
@@ -73,7 +84,7 @@ pub fn defaults() -> FlirSettings {
 pub fn sanitized(mut s: FlirSettings) -> FlirSettings {
     let f = |v: f32, lo: f32, hi: f32, d: f32| if v.is_finite() { v.clamp(lo, hi) } else { d };
     let d = defaults();
-    s.max_fps = f(s.max_fps, 1.0, 30.0, d.max_fps);
+    s.max_fps = f(s.max_fps, 1.0, MAX_FPS, d.max_fps);
     s.quant = s.quant.clamp(1, 16);
     let (c, dc) = (&mut s.camera, d.camera);
     c.forward_m = f(c.forward_m, -500.0, 500.0, dc.forward_m);
@@ -126,9 +137,12 @@ pub fn load(app_data_dir: &Path) -> FlirSettings {
     };
     // Before `dll_source` existed a path meant "use this file".
     let legacy_manual = on_disk.get("dll_source").is_none()
-        && ["bridge_dll", "core_dll"]
-            .iter()
-            .any(|k| on_disk.get(k).and_then(Value::as_str).is_some_and(|v| !v.trim().is_empty()));
+        && ["bridge_dll", "core_dll"].iter().any(|k| {
+            on_disk
+                .get(k)
+                .and_then(Value::as_str)
+                .is_some_and(|v| !v.trim().is_empty())
+        });
     match overlay(&defaults(), on_disk) {
         Ok(mut s) => {
             if legacy_manual {
@@ -179,6 +193,25 @@ pub fn save(settings: &FlirSettings, app_data_dir: &Path) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+    /// The defaults are what most users fly: nothing may clamp them into
+    /// something else on the way to the engine.
+    #[test]
+    fn the_defaults_are_inside_what_the_engine_accepts() {
+        let d = defaults();
+        assert_eq!(sanitized(d.clone()), d);
+        let p = sensor_params(&d.sensor, 0);
+        let developed = SensorLook {
+            gamma: p.gamma,
+            brightness: p.brightness,
+            detail_gain: p.detail_gain,
+            agc_clip: p.agc_clip,
+            agc_plateau: p.agc_plateau,
+            agc_speed: p.agc_speed,
+            noise_sigma: p.noise_sigma,
+        };
+        assert_eq!(developed, d.sensor);
+    }
+
     use super::*;
 
     #[test]
@@ -192,7 +225,7 @@ mod tests {
         )
         .unwrap();
         let s = load(dir.path());
-        assert_eq!(s.max_fps, 30.0, "clamped");
+        assert_eq!(s.max_fps, 60.0, "clamped");
         assert_eq!(s.camera.pitch_deg, -2.5);
         assert_eq!(s.camera.fov_deg, default_camera().fov_deg);
         assert_eq!(s.bridge_dll.as_deref(), Some("C:\\x.dll"));
@@ -230,7 +263,7 @@ mod tests {
         s.camera.fov_deg = 500.0;
         s.core_dll = Some("  ".into());
         let s = sanitized(s);
-        assert_eq!(s.max_fps, 15.0);
+        assert_eq!(s.max_fps, defaults().max_fps);
         assert_eq!(s.quant, 1);
         assert_eq!(s.camera.fov_deg, 140.0);
         assert_eq!(s.core_dll, None);

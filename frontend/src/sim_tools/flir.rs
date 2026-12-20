@@ -508,7 +508,7 @@ fn EngineCard(
             <div class="my-3 h-px bg-white/10"></div>
             <DllSourcePicker editor=editor diag=diag />
             <div class="my-3 h-px bg-white/10"></div>
-            {editor.slider("Max frame rate", |s| s.max_fps, |s, v| s.max_fps = v, (1.0, 30.0, 1.0), " fps")}
+            {editor.slider("Max frame rate", |s| s.max_fps, |s, v| s.max_fps = v, (1.0, 60.0, 1.0), " fps")}
             {editor.slider(
                 "Gray quantisation (1 = lossless)",
                 |s| f32::from(s.quant),
