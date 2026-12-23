@@ -753,6 +753,13 @@ async fn start_spas(root: &std::path::Path, ids: &[&str]) -> (EfbServer, SocketA
     .await
 }
 
+/// `/efb/app` with no aircraft, or none this server has an EFB for.
+const NO_APP: &str = r#"{"build":null,"id":null}"#;
+
+async fn current_app(bind: SocketAddr) -> serde_json::Value {
+    serde_json::from_str(&get_text(bind, "/efb/app").await).unwrap()
+}
+
 async fn get_text(bind: SocketAddr, path: &str) -> String {
     let r = reqwest::get(format!("http://{bind}{path}")).await.unwrap();
     assert!(r.status().is_success(), "{path}: {}", r.status());
@@ -785,7 +792,7 @@ async fn spa_follows_the_aircraft() {
     assert!(chooser.contains("The dc10") && chooser.contains("The t38"));
     assert!(chooser.contains("served=null"));
     assert!(get_text(bind, "/?efb=t38").await.contains("t38 efb"));
-    assert_eq!(get_text(bind, "/efb/app").await, r#"{"id":null}"#);
+    assert_eq!(get_text(bind, "/efb/app").await, NO_APP);
 
     for id in ["dc10", "t38"] {
         srv.set_aircraft(id);
@@ -797,10 +804,7 @@ async fn spa_follows_the_aircraft() {
             assert!(body.contains(&format!("{id} efb")), "{path}: {body}");
             assert!(body.contains(&format!("served=\"{id}\"")), "{body}");
         }
-        assert_eq!(
-            get_text(bind, "/efb/app").await,
-            format!(r#"{{"id":"{id}"}}"#)
-        );
+        assert_eq!(current_app(bind).await["id"], id);
         // Either page's files stay reachable across the change.
         assert_eq!(get_text(bind, "/assets/dc10.js").await, "dc10");
         assert_eq!(get_text(bind, "/assets/t38.js").await, "t38");
@@ -808,7 +812,66 @@ async fn spa_follows_the_aircraft() {
 
     // An aircraft this build has no EFB for must not send pages reloading.
     srv.set_aircraft("other");
-    assert_eq!(get_text(bind, "/efb/app").await, r#"{"id":null}"#);
+    assert_eq!(get_text(bind, "/efb/app").await, NO_APP);
+}
+
+/// The EFB a package carries replaces the one first served, and a page that
+/// is open learns of it from the stamp, in the page and at `/efb/app` alike.
+#[tokio::test]
+async fn a_replaced_bundle_is_served_and_sends_open_pages_reloading() {
+    let root = tempfile::tempdir().unwrap();
+    let (srv, bind) = start_spas(root.path(), &["dc10", "t38"]).await;
+    srv.set_aircraft("dc10");
+    let first = current_app(bind).await["build"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert!(!first.is_empty());
+    assert!(
+        get_text(bind, "/")
+            .await
+            .contains(&format!("build=\"{first}\""))
+    );
+
+    // A build changing on disk under the server is not yet a new one to
+    // reload into: a package is written file by file.
+    let package = spa(&root.path().join("package"), "dc10");
+    let index = package.dir.join("index.html");
+    std::fs::write(&index, "<head></head><h1>dc10 efb, from its package</h1>").unwrap();
+    std::fs::write(
+        root.path().join("dc10").join("index.html"),
+        "<head></head>half",
+    )
+    .unwrap();
+    assert_eq!(current_app(bind).await["build"], first.as_str());
+
+    srv.set_apps(vec![package, spa(root.path(), "t38")]);
+    let second = current_app(bind).await["build"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_ne!(second, first, "an open page must see the build change");
+    let page = get_text(bind, "/").await;
+    assert!(page.contains("from its package"), "{page}");
+    assert!(page.contains(&format!("build=\"{second}\"")), "{page}");
+    // The other aircraft's EFB is as it was.
+    srv.set_aircraft("t38");
+    assert!(get_text(bind, "/").await.contains("t38 efb"));
+
+    // The same build set again changes nothing for an open page.
+    let again = EfbApp {
+        id: "dc10".into(),
+        name: "The dc10".into(),
+        dir: index.parent().unwrap().to_owned(),
+    };
+    srv.set_aircraft("dc10");
+    srv.set_apps(vec![again]);
+    assert_eq!(current_app(bind).await["build"], second.as_str());
+
+    // And with none left the server is WS-only again.
+    srv.set_apps(Vec::new());
+    let r = reqwest::get(format!("http://{bind}/")).await.unwrap();
+    assert_eq!(r.status(), 404);
 }
 
 #[tokio::test]

@@ -30,7 +30,7 @@ use crate::pairing::{
 };
 use crate::protocol::{ClientId, Incoming, Outgoing, close_code};
 use crate::providers::Providers;
-use crate::spa::EfbApp;
+use crate::spa::{EfbApp, Served};
 use crate::state::EfbState;
 use crate::{cmd, http, spa};
 
@@ -51,7 +51,7 @@ pub struct EfbConfig {
     pub bind: SocketAddr,
     pub pairing_secret: PairingSecret,
     /// The mirror SPAs, one per aircraft family. Empty leaves the server
-    /// WS-only.
+    /// WS-only. [`EfbServer::set_apps`] replaces them while it runs.
     pub apps: Vec<EfbApp>,
     /// Let loopback peers (the in-sim panel) in without a token.
     pub loopback_bypass: bool,
@@ -98,6 +98,8 @@ pub(crate) struct Shared {
     changes: watch::Sender<u64>,
     /// The [`EfbApp::id`] of the aircraft last seen in the sim.
     aircraft: std::sync::Mutex<Option<String>>,
+    /// The mirror SPAs now served.
+    apps: std::sync::RwLock<Arc<[Served]>>,
 }
 
 impl Shared {
@@ -108,6 +110,13 @@ impl Shared {
     pub(crate) fn aircraft(&self) -> Option<String> {
         self.aircraft
             .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    pub(crate) fn apps(&self) -> Arc<[Served]> {
+        self.apps
+            .read()
             .unwrap_or_else(PoisonError::into_inner)
             .clone()
     }
@@ -131,7 +140,6 @@ pub(crate) struct Ctx {
     pub(crate) providers: Providers,
     /// Every chart request goes through here, lease first.
     pub(crate) charts: Arc<ChartsHub>,
-    pub(crate) apps: Arc<[EfbApp]>,
     loopback_bypass: bool,
     idle_timeout: Duration,
     token: CancellationToken,
@@ -198,6 +206,7 @@ impl EfbServer {
                 next_client: AtomicU64::new(1),
                 changes: watch::Sender::new(0),
                 aircraft: std::sync::Mutex::new(None),
+                apps: std::sync::RwLock::new(Arc::new([])),
             }),
             running: Mutex::new(None),
         }
@@ -217,6 +226,22 @@ impl EfbServer {
             .aircraft
             .lock()
             .unwrap_or_else(PoisonError::into_inner) = Some(app_id.to_owned());
+    }
+
+    /// The mirror SPAs to serve from now on, in place of the ones the server
+    /// was started with: an aircraft's package was installed, updated or
+    /// removed, and its EFB with it. A tablet showing an EFB whose build this
+    /// changes reloads into the new one. Reads each `index.html`, once.
+    pub fn set_apps(&self, apps: Vec<EfbApp>) {
+        let apps: Arc<[Served]> = apps.into_iter().map(Served::new).collect();
+        for Served { app, build } in &*apps {
+            info!(app = app.id, dir = %app.dir.display(), build, "efb-server: serving mirror SPA");
+        }
+        *self
+            .shared
+            .apps
+            .write()
+            .unwrap_or_else(PoisonError::into_inner) = apps;
     }
 
     /// Ticks on start, stop, connect and disconnect; the UI refetches
@@ -342,6 +367,7 @@ impl EfbServer {
             source,
         })?;
         self.set_secret(config.pairing_secret).await;
+        self.set_apps(config.apps);
 
         let token = CancellationToken::new();
         let tasks = TaskTracker::new();
@@ -358,7 +384,6 @@ impl EfbServer {
             shared: self.shared.clone(),
             providers: config.providers.clone(),
             charts,
-            apps: config.apps.into(),
             loopback_bypass: config.loopback_bypass,
             idle_timeout: config.idle_timeout,
             token: token.clone(),
@@ -455,9 +480,6 @@ async fn watch_charts_access(charts: Arc<ChartsHub>, state: EfbState, stop: Canc
 }
 
 fn router(ctx: Ctx) -> Router {
-    for app in &*ctx.apps {
-        info!(app = app.id, dir = %app.dir.display(), "efb-server: serving mirror SPA");
-    }
     Router::new()
         .route("/health", get(http::health))
         .route("/ws", get(ws_upgrade))

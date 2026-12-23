@@ -58,6 +58,7 @@ pub(crate) async fn installed_rescan(
     .await
     .map_err(|e| IpcError::internal(format!("rescan: {e}")))?;
     registry.replace_all(found.clone()).await?;
+    crate::efb::refresh(&app);
     emit::<InstalledChanged>(&app, &found);
     Ok(found)
 }
@@ -78,6 +79,7 @@ pub(crate) async fn installed_uninstall(
     let scripts = crate::gsx::before_uninstall(&package).await;
     installer.uninstall(&package).await?;
     crate::gsx::after_uninstall(&app, scripts).await;
+    crate::efb::refresh(&app);
     emit::<InstalledChanged>(&app, &registry.list().await?);
     Ok(())
 }

@@ -13,7 +13,9 @@
 //! - **Static SPAs.** The mirror EFB builds are served from
 //!   [`EfbConfig::apps`], so a tablet connects by IP and port alone. Which
 //!   one it gets follows the aircraft in the sim
-//!   ([`EfbServer::set_aircraft`]).
+//!   ([`EfbServer::set_aircraft`]). They can be replaced while the server
+//!   runs ([`EfbServer::set_apps`]), and an open page reloads into a build
+//!   that changed.
 //!
 //! The server owns the protocol; anything that needs an account, a network
 //! service or native code (documents, flight plans, charts, the web view)

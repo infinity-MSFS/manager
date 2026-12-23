@@ -248,6 +248,7 @@ fn forward_jobs(app: &tauri::AppHandle, installer: &Installer, registry: Arc<Ins
             if job.phase == JobPhase::Completed {
                 presets::after_job(&app, job.product_id.clone(), job.channel);
                 gsx::apply(&app);
+                efb::refresh(&app);
                 match registry.list().await {
                     Ok(installed) => events::emit::<InstalledChanged>(&app, &installed),
                     Err(e) => tracing::warn!(error = %e, "could not read installed products"),

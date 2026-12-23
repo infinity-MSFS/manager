@@ -134,7 +134,9 @@ fn stage_viewports() -> Result {
 
 /// The tablet EFBs, each built in its aircraft's repository: the folder the
 /// manager serves it from (`FAMILIES` in `crates/app/src/efb.rs`), the
-/// variable that names the checkout, and the sibling used without it.
+/// variable that names the checkout, and the sibling used without it. What
+/// is staged here is the backup: an installed package that carries its own
+/// EFB is served that one (`crates/installer/src/efb.rs`).
 const EFBS: [(&str, &str, &str); 2] = [
     ("dc10", "INFINITY_EFB_DC10_DIR", "10-systems"),
     ("t38", "INFINITY_EFB_T38_DIR", "T-38C-WASM"),

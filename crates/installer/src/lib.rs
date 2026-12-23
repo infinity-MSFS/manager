@@ -28,6 +28,7 @@
 mod archive;
 pub mod depot;
 mod download;
+pub mod efb;
 mod error;
 mod extract;
 pub mod gsx;

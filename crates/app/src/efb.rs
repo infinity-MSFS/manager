@@ -15,13 +15,14 @@ use infinity_efb_server::charts::{
 };
 use infinity_efb_server::sources::{AviationWeather, FileBindStore, FileCtlStore, PublicTiles, navigraph_entries};
 use infinity_efb_server::{
-    DEFAULT_PORT, EfbApp, EfbConfig, EfbServer, FplProvider, PairingSecret, ProviderError,
-    Providers,
+    DEFAULT_PORT, EfbApp, EfbConfig, EfbServer, FplProvider, PROTOCOL_VERSION, PairingSecret,
+    ProviderError, Providers,
 };
+use infinity_installer::efb::{self as carried, Mirror};
 use infinity_ipc::dto::Preferences;
 use infinity_ipc::events::{EfbChanged, PreferencesChanged};
 use infinity_ipc::{IpcError, IpcResult};
-use infinity_persistence::PreferencesStore;
+use infinity_persistence::{InstalledStore, PreferencesStore};
 use infinity_simbrief::SimBriefClient;
 use infinity_simbrief::wire::{self, Surface, WireError};
 use serde_json::Value;
@@ -36,7 +37,8 @@ const PAIRING_KEY: &str = "efb-pairing-secret";
 
 /// An aircraft family with a mirror EFB of its own.
 struct Family {
-    /// Its folder under `resources/efb-static`, which `cargo xtask efb` fills.
+    /// Its folder in a package that carries its EFB (`Data/EFB/<id>`), and
+    /// under `resources/efb-static`, which `cargo xtask efb` fills.
     id: &'static str,
     name: &'static str,
     /// The bridge only its gauges dial, so a connection there says it is the
@@ -60,7 +62,7 @@ const FAMILIES: [Family; 2] = [
 #[derive(Debug)]
 pub(crate) struct Efb {
     pub(crate) server: EfbServer,
-    /// Serialises restarts.
+    /// Serialises restarts, and changes to the EFBs served.
     apply: Mutex<()>,
 }
 
@@ -104,7 +106,7 @@ async fn try_apply(app: &tauri::AppHandle, prefs: &Preferences) -> IpcResult<()>
     }
     let mut config = EfbConfig::new(pairing_secret(app)?);
     config.bind = wanted;
-    config.apps = apps(app);
+    config.apps = apps(app).await;
     config.providers = providers(app)?;
     let addr = efb.server.start(config).await?;
     tracing::info!(%addr, "EFB server listening");
@@ -149,29 +151,95 @@ pub(crate) fn user_docs_dir(app_data: &Path) -> PathBuf {
     app_data.join("efb-docs").join("user")
 }
 
-/// The mirror EFBs this build was bundled with.
-fn apps(app: &tauri::AppHandle) -> Vec<EfbApp> {
-    let Ok(root) = app
+/// The mirror EFB to serve for each family: the one its installed package
+/// carries, which is the build of the EFB in its cockpit, and failing that
+/// the one this build was bundled with ([`infinity_installer::efb`]).
+async fn apps(app: &tauri::AppHandle) -> Vec<EfbApp> {
+    let bundled = app
         .path()
         .resolve("resources/efb-static", tauri::path::BaseDirectory::Resource)
-    else {
-        return Vec::new();
-    };
+        .ok();
+    let installed = carried_by_installed(app).await;
     FAMILIES
         .iter()
-        .map(|f| EfbApp {
-            id: f.id.into(),
-            name: f.name.into(),
-            dir: root.join(f.id),
-        })
-        .filter(|a| {
-            let bundled = a.dir.join("index.html").is_file();
-            if !bundled {
-                tracing::warn!(app = a.id, "no mirror EFB in this build");
+        .filter_map(|f| {
+            for (other, _) in &installed {
+                if other.id == f.id && other.proto != PROTOCOL_VERSION {
+                    tracing::warn!(
+                        app = f.id,
+                        dir = %other.dir.display(),
+                        speaks = other.proto,
+                        manager = PROTOCOL_VERSION,
+                        "the package's mirror EFB speaks another protocol; not served"
+                    );
+                }
             }
-            bundled
+            let dir = match carried::newest(&installed, f.id, PROTOCOL_VERSION) {
+                Some(mirror) => {
+                    tracing::info!(app = f.id, "mirror EFB: the installed package's");
+                    mirror.dir.clone()
+                }
+                None => {
+                    let dir = bundled.as_ref()?.join(f.id);
+                    if !dir.join("index.html").is_file() {
+                        tracing::warn!(app = f.id, "no mirror EFB, installed or in this build");
+                        return None;
+                    }
+                    tracing::info!(app = f.id, "mirror EFB: the one bundled with this build");
+                    dir
+                }
+            };
+            Some(EfbApp {
+                id: f.id.into(),
+                name: f.name.into(),
+                dir,
+            })
         })
         .collect()
+}
+
+/// The EFBs the installed packages carry, each with when its package was
+/// installed. None when the registry cannot be read: the bundled ones serve.
+async fn carried_by_installed(app: &tauri::AppHandle) -> Vec<(Mirror, Option<u64>)> {
+    let Some(registry) = app.try_state::<Arc<InstalledStore>>() else {
+        return Vec::new();
+    };
+    let installed = match registry.list().await {
+        Ok(installed) => installed,
+        Err(e) => {
+            tracing::warn!(code = %e.code, "could not read installed products for their EFBs");
+            return Vec::new();
+        }
+    };
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut found = Vec::new();
+        for package in &installed {
+            match carried::mirrors(Path::new(&package.path)) {
+                Ok(mirrors) => {
+                    found.extend(mirrors.into_iter().map(|m| (m, package.installed_at)));
+                }
+                Err(e) => {
+                    tracing::warn!(product = package.product_id, error = %e, "could not read the package's mirror EFB");
+                }
+            }
+        }
+        found
+    })
+    .await
+    .unwrap_or_default()
+}
+
+/// Looks again at which EFBs to serve: after each job (an install, an update,
+/// a repair), a rescan and an uninstall, any of which can bring a package's
+/// EFB, change it or take it away. Tablets showing one that changed reload.
+pub(crate) fn refresh(app: &tauri::AppHandle) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let efb = app.state::<Efb>();
+        let _guard = efb.apply.lock().await;
+        let apps = apps(&app).await;
+        efb.server.set_apps(apps);
+    });
 }
 
 /// Keeps the EFB server on the aircraft in the sim: the family whose bridge
