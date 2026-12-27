@@ -14,6 +14,8 @@ use infinity_ipc::catalog::{Product, ProductId};
 use infinity_ipc::dto::SessionState;
 use infinity_ui::prelude::*;
 
+use crate::state::AppState;
+
 #[derive(Debug, Clone, Default)]
 pub struct Extensions {
     /// Pages of their own at `/x/<slug>`, linked from the nav bar as
@@ -34,6 +36,10 @@ pub struct Extensions {
     /// controls: status indicators such as an update being ready. Each
     /// renders nothing while it has nothing to say.
     pub nav_actions: Vec<fn() -> AnyView>,
+    /// Whether the library may list a product, on top of its own rules
+    /// (`AppState::shows`); `None` adds none. Called inside a view's
+    /// closure, so it may read signals. Display only, like [`Gate::Owns`].
+    pub lists_product: Option<fn(AppState, &Product) -> bool>,
 }
 
 #[derive(Debug, Clone)]

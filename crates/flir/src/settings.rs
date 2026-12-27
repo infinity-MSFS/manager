@@ -18,16 +18,25 @@ pub fn path(app_data_dir: &Path) -> PathBuf {
 
 /// The nose camera on the MD-10 HUD's boresight.
 pub fn default_camera() -> NoseCamera {
-    // The values tuned on the manager's FLIR page (20 Dec 2026): the station,
-    // the field of view and a near clip that drops the aircraft's own nose
-    // out of the picture. Pitch and field of view are the HUD field's
-    // (panel.cfg `hud = 2, 0.0, 3.9, 27.8, 27.8`), the field a tenth wider.
+    // The values tuned on the manager's FLIR page: the station, the field of
+    // view and a near clip that drops the aircraft's own nose out of the
+    // picture. Pitch and field of view are the HUD field's (panel.cfg
+    // `hud = 2, 0.0, 3.9, 27.8, 27.8`), the field a tenth wider.
+    //
+    // The station was retuned on 23 Dec 2026, on the pose the geoid put on
+    // the ellipsoid (`geoid`), so `up_m` is the camera's height above the
+    // datum itself. The tune before it (20 Dec) read -26.24: the pose was
+    // then built from the altitude above sea level alone, which at Austin
+    // (KAUS), where it was tuned, stands 27.01 m above the aircraft in the
+    // sim's world, and the same -26.24 put the camera 42 m under Honolulu
+    // and 73 m under Heathrow. That number less Austin's geoid is 0.77; the
+    // retune landed 8 cm from it.
     // TODO_DATA(nose-datum): the turret's station on the MD-10 is not
     // measured, and neither is where the model's datum lies.
     NoseCamera {
         forward_m: 28.15,
-        up_m: -26.24,
-        right_m: -0.44,
+        up_m: 0.851,
+        right_m: -0.54,
         pitch_deg: -3.9,
         yaw_deg: 0.0,
         fov_deg: 27.9,
@@ -213,6 +222,26 @@ mod tests {
     }
 
     use super::*;
+
+    /// The station was first tuned at Austin as `up_m = -26.24` on a pose
+    /// that left the geoid out, and retuned on the corrected pose. The two
+    /// tunes are of one camera: the retune has to sit where the old number
+    /// less Austin's undulation does, to within a hand's adjustment. A
+    /// default that drifts from it is carrying an altitude error again.
+    #[test]
+    fn the_default_station_agrees_with_the_old_tune_less_austins_geoid() {
+        const OLD_TUNE_UP_M: f64 = -26.24;
+        const KAUS: (f64, f64) = (30.1945, -97.6699);
+        const RETUNE_TOLERANCE_M: f64 = 0.5;
+        let want = OLD_TUNE_UP_M - crate::geoid::undulation_m(KAUS.0, KAUS.1);
+        let got = f64::from(default_camera().up_m);
+        assert!(
+            (got - want).abs() < RETUNE_TOLERANCE_M,
+            "up_m {got}, the old tune puts it at {want:.2}"
+        );
+        // A camera on the aircraft, not one carrying an altitude error.
+        assert!(got.abs() < 10.0, "up_m {got} is not a place on a DC-10");
+    }
 
     #[test]
     fn a_partial_v3_file_keeps_the_other_defaults() {

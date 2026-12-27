@@ -52,6 +52,7 @@ pub mod demand;
 pub mod dlls;
 pub mod env;
 mod error;
+pub mod geoid;
 pub mod settings;
 pub mod shadow;
 
@@ -1093,13 +1094,15 @@ mod worker {
             }
         }
 
-        /// The SimConnect pose with the configured sign corrections.
+        /// The SimConnect pose with the configured sign corrections, on the
+        /// ellipsoid: the sim's world is measured from it, `PLANE ALTITUDE`
+        /// from mean sea level ([`geoid`]).
         fn pose(&self, s: &FlirSettings) -> AircraftPose {
             match self.feed.sample() {
                 Some(x) => aircraft_pose(
                     x.lat_deg,
                     x.lon_deg,
-                    x.alt_ft * FEET_TO_M,
+                    geoid::ellipsoid_height_m(x.lat_deg, x.lon_deg, x.alt_ft * FEET_TO_M),
                     x.heading_deg,
                     if s.invert_pitch {
                         -x.pitch_deg

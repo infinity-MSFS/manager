@@ -12,6 +12,7 @@ use wasm_bindgen::JsCast;
 use super::install::{InstallControls, human_bytes};
 use super::{ErrorNote, Page};
 use crate::editorial::{EYEBROW, HeaderStat, HoverRule, PageHead};
+use crate::ext::use_extensions;
 use crate::ipc;
 use crate::markdown::Markdown;
 use crate::navdata::{NavdataNotice, installed_cycle, use_navdata};
@@ -32,11 +33,12 @@ pub(crate) fn Library() -> impl IntoView {
         let channel = channel.get();
         async move { ipc::invoke::<cmd::InstalledRescan>(&channel).await }
     });
+    let lists_product = use_extensions().lists_product;
     let visible = Signal::derive(move || match catalog.get() {
         Some(Ok(c)) => Some(Ok(c
             .products
             .into_iter()
-            .filter(|p| app.shows(p))
+            .filter(|p| app.shows(p) && lists_product.is_none_or(|lists| lists(app, p)))
             .collect::<Vec<_>>())),
         Some(Err(e)) => Some(Err(e)),
         None => None,
