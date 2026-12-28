@@ -328,7 +328,7 @@ async fn plan(
     let source = match depot_release(&product) {
         Some(manifest_hash) => {
             let manifest_url = content
-                .resolve_download(&product, PresignArtifact::DepotManifest)
+                .resolve_download(&product, channel, PresignArtifact::DepotManifest)
                 .await?
                 .url;
             Source::Depot(DepotSource {
@@ -338,10 +338,11 @@ async fn plan(
                 packs: Arc::new(ProviderPacks {
                     content: content.clone(),
                     product: product.clone(),
+                    channel,
                 }),
             })
         }
-        None => Source::Archive(archive_source(content.as_ref(), &product).await?),
+        None => Source::Archive(archive_source(content.as_ref(), &product, channel).await?),
     };
     Ok(Plan {
         product_id: product.id,
@@ -386,6 +387,7 @@ fn readable_manifest(id: &str, schema: u32, manifest_hash: &str) -> Option<infin
 async fn archive_source(
     content: &dyn ContentProvider,
     product: &Product,
+    channel: Channel,
 ) -> IpcResult<ArchiveSource> {
     let archive = product.package.archive().clone();
     if archive.format == ArchiveFormat::Unknown {
@@ -395,7 +397,7 @@ async fn archive_source(
         )));
     }
     let url = content
-        .resolve_download(product, PresignArtifact::Archive)
+        .resolve_download(product, channel, PresignArtifact::Archive)
         .await?
         .url;
     // A declared manifest is required: installing unchecked because it
@@ -403,7 +405,7 @@ async fn archive_source(
     let manifest_url = match product.package.manifest_key() {
         Some(_) => Some(
             content
-                .resolve_download(product, PresignArtifact::Manifest)
+                .resolve_download(product, channel, PresignArtifact::Manifest)
                 .await?
                 .url,
         ),
@@ -423,6 +425,7 @@ async fn archive_source(
 struct ProviderPacks {
     content: Arc<dyn ContentProvider>,
     product: Product,
+    channel: Channel,
 }
 
 #[async_trait::async_trait]
@@ -430,7 +433,7 @@ impl PackUrls for ProviderPacks {
     async fn resolve(&self, keys: &[String]) -> IpcResult<Vec<url::Url>> {
         Ok(self
             .content
-            .resolve_depot_packs(&self.product, keys)
+            .resolve_depot_packs(&self.product, self.channel, keys)
             .await?
             .into_iter()
             .map(|d| d.url)
@@ -557,6 +560,7 @@ mod tests {
         async fn resolve_download(
             &self,
             _: &Product,
+            _: Channel,
             _: PresignArtifact,
         ) -> IpcResult<DownloadUrl> {
             Err(IpcError::unsupported("not here"))
