@@ -38,7 +38,8 @@ pub(super) fn Navigraph() -> impl IntoView {
         linking.set(Some(start));
         for _ in 0..tries {
             ipc::sleep(interval * 1000).await;
-            if attempt.get_untracked() != this {
+            // Cancelled, or the page was left.
+            if attempt.try_get_untracked() != Some(this) {
                 return;
             }
             match ipc::invoke::<cmd::NavigraphLinkPoll>(&()).await {

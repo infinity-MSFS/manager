@@ -105,7 +105,10 @@ pub(super) fn training_zones_widget(props: WidgetProps) -> AnyView {
 
     let write = move |next: Vec<TrainingZone>| on_change.run(write_list(&next));
     let push = move |zone: TrainingZone| {
-        let mut next = zones.get_untracked();
+        // Gone once the page was left during the lookup.
+        let Some(mut next) = zones.try_get_untracked() else {
+            return;
+        };
         next.push(zone);
         let last = next.len() - 1;
         write(next);

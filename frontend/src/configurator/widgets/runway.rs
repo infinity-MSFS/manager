@@ -40,10 +40,11 @@ pub(super) fn runway_widget(props: WidgetProps) -> AnyView {
             if icao.is_empty() {
                 return Vec::new();
             }
-            let args = NavAirport {
-                product: cfg.product_ref(),
-                icao,
+            // Gone if the edit was a field committing as the page was left.
+            let Some(product) = cfg.product_ref.try_get_value() else {
+                return Vec::new();
             };
+            let args = NavAirport { product, icao };
             ipc::invoke::<cmd::NavRunways>(&args)
                 .await
                 .map(|rows| rows.into_iter().map(|r| r.runway_identifier).collect())

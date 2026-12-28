@@ -3,7 +3,6 @@
 
 //! Pieces shared by widgets and pages.
 
-use std::cell::Cell;
 use std::rc::Rc;
 
 use infinity_ui::prelude::*;
@@ -57,23 +56,23 @@ pub(crate) fn use_draft(
     draft
 }
 
-/// Runs `run` with `source`'s value once it has been still for `ms`.
+/// Runs `run` with `source`'s value once it has been still for `ms`. Not
+/// once the calling component is gone.
 pub(crate) fn debounce<T: Clone + 'static>(
     source: impl Fn() -> T + 'static,
     ms: u32,
     run: impl Fn(T) + 'static,
 ) {
-    let generation = Rc::new(Cell::new(0u64));
+    let generation = StoredValue::new(0u64);
     let run = Rc::new(run);
     Effect::new(move |_| {
         let value = source();
-        let mine = generation.get() + 1;
-        generation.set(mine);
-        let generation = generation.clone();
+        let mine = generation.get_value() + 1;
+        generation.set_value(mine);
         let run = run.clone();
         leptos::task::spawn_local(async move {
             ipc::sleep(ms).await;
-            if generation.get() == mine {
+            if generation.try_get_value() == Some(mine) {
                 run(value);
             }
         });

@@ -89,7 +89,11 @@ impl Configurator {
             self.value.set(Value::Object(Map::new()));
             return Ok(());
         }
-        let loaded = ipc::invoke::<cmd::ConfiguratorLoad>(&self.product_ref()).await?;
+        // Gone if the page was left during a reset or an import.
+        let Some(product) = self.product_ref.try_get_value() else {
+            return Ok(());
+        };
+        let loaded = ipc::invoke::<cmd::ConfiguratorLoad>(&product).await?;
         self.replace(loaded.envelope);
         let _ = self.migrated.try_set(loaded.migrated);
         Ok(())

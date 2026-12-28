@@ -49,6 +49,8 @@ pub(super) struct Editor {
     pub(super) settings: RwSignal<Option<FlirSettings>>,
     dirty: RwSignal<bool>,
     generation: RwSignal<u64>,
+    /// An edit is waiting out the debounce.
+    unapplied: StoredValue<bool>,
     pub(super) error: RwSignal<Option<IpcError>>,
 }
 
@@ -59,28 +61,55 @@ impl Editor {
     }
 
     pub(super) fn edit(self, f: impl FnOnce(&mut FlirSettings)) {
+        // Gone if the page was left meanwhile, say with the DLL picker open.
+        let Some(generation) = self.generation.try_get_untracked().map(|g| g + 1) else {
+            return;
+        };
         self.settings.update(|s| {
             if let Some(s) = s {
                 f(s);
             }
         });
         self.dirty.set(true);
-        let generation = self.generation.get_untracked() + 1;
+        self.unapplied.set_value(true);
         self.generation.set(generation);
         spawn_local(async move {
             ipc::sleep(APPLY_DEBOUNCE_MS).await;
-            if self.generation.get_untracked() != generation {
+            // Superseded, or the page was left: see `apply_on_cleanup`.
+            if self.generation.try_get_untracked() != Some(generation) {
                 return;
             }
-            if let Some(settings) = self.settings.get_untracked() {
-                let args = FlirSettingsSetArgs {
-                    settings,
-                    persist: false,
-                };
-                if let Err(e) = ipc::invoke::<FlirSettingsSet>(&args).await {
-                    self.error.set(Some(e));
-                }
+            if let Some(args) = self.take_unapplied()
+                && let Err(e) = ipc::invoke::<FlirSettingsSet>(&args).await
+            {
+                self.error.set(Some(e));
             }
+        });
+    }
+
+    /// The settings to apply, if an edit still waits for it.
+    fn take_unapplied(self) -> Option<FlirSettingsSetArgs> {
+        if !self.unapplied.try_update_value(std::mem::take)? {
+            return None;
+        }
+        Some(FlirSettingsSetArgs {
+            settings: self.settings.try_get_untracked()??,
+            persist: false,
+        })
+    }
+
+    /// Applies a waiting edit when the page goes away, so leaving within
+    /// the debounce keeps it.
+    fn apply_on_cleanup(self) {
+        on_cleanup(move || {
+            let Some(args) = self.take_unapplied() else {
+                return;
+            };
+            spawn_local(async move {
+                if let Err(e) = ipc::invoke::<FlirSettingsSet>(&args).await {
+                    ipc::warn(&format!("FLIR: final edit not applied: {}", e.message));
+                }
+            });
         });
     }
 
@@ -123,8 +152,10 @@ pub(super) fn FlirPanel() -> impl IntoView {
         settings: RwSignal::new(None),
         dirty: RwSignal::new(false),
         generation: RwSignal::new(0),
+        unapplied: StoredValue::new(false),
         error: RwSignal::new(None),
     };
+    editor.apply_on_cleanup();
     let saved = RwSignal::new(false);
 
     poll(DIAG_POLL_MS, move || async move {

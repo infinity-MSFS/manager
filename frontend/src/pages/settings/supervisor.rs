@@ -66,7 +66,8 @@ pub(crate) fn SupervisorControls(
             busy.set(Some(verb));
             error.set(perform(verb).await.err());
             busy.set(None);
-            on_change.run(());
+            // Nobody to tell once the page was left.
+            let _ = on_change.try_run(());
         }
     });
     let button = move |verb: Verb, label: &'static str, variant: Variant, tone: Tone| {

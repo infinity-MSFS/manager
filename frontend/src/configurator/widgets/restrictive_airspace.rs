@@ -57,10 +57,11 @@ pub(super) fn airspace_widget(props: WidgetProps) -> AnyView {
         leptos::task::spawn_local(async move {
             match airspace_rings(cfg, &row.designation).await {
                 Ok(boundary) => {
-                    let color = zone
-                        .get_untracked()
-                        .map(|z| z.color)
-                        .unwrap_or(ZoneColor::Yellow);
+                    // Gone once the page was left during the lookup.
+                    let Some(zone) = zone.try_get_untracked() else {
+                        return;
+                    };
+                    let color = zone.map(|z| z.color).unwrap_or(ZoneColor::Yellow);
                     let next = TrainingZone {
                         name: row.name,
                         designation: row.designation,

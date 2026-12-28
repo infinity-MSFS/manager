@@ -580,8 +580,12 @@ fn CompiledPlan(
                     resolved.push(wp);
                     continue;
                 }
+                // Gone once the page was left between two lookups.
+                let Some(product) = cfg.product_ref.try_get_value() else {
+                    return;
+                };
                 let args = NavWaypoint {
-                    product: cfg.product_ref(),
+                    product,
                     identifier: tok.clone(),
                     area_code: None,
                 };

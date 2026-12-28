@@ -48,10 +48,15 @@ pub fn Projector() -> impl IntoView {
     poll(STATUS_POLL_MS, move || async move {
         match ipc::invoke::<ProjectorStatusGet>(&()).await {
             Ok(s) => {
+                // Gone once the page was left during the poll.
+                let Some(shown) = playlist.try_with_untracked(|p| p.as_ref().map(|p| p.current))
+                else {
+                    return;
+                };
                 // The player moves to the next item on its own.
                 let current = s.now.as_ref().map(|n| n.index);
                 if current.is_some()
-                    && playlist.with_untracked(|p| p.as_ref().map(|p| p.current)) != current
+                    && shown != current
                     && let Ok(p) = ipc::invoke::<ProjectorPlaylistGet>(&()).await
                 {
                     playlist.set(Some(p));
@@ -472,31 +477,53 @@ pub fn ProjectorSettingsSection() -> impl IntoView {
     let settings = RwSignal::new(None::<ProjectorSettings>);
     let error = RwSignal::new(None::<IpcError>);
     let generation = RwSignal::new(0u64);
+    // A change is waiting out the debounce.
+    let unapplied = StoredValue::new(false);
     spawn_local(async move {
         match ipc::invoke::<ProjectorSettingsGet>(&()).await {
             Ok(s) => settings.set(Some(s)),
             Err(e) => error.set(Some(e)),
         }
     });
+    // The settings to apply, if a change still waits for it.
+    let take_unapplied = move || {
+        if !unapplied.try_update_value(std::mem::take)? {
+            return None;
+        }
+        Some(ProjectorSettingsSetArgs {
+            settings: settings.try_get_untracked()??,
+            persist: true,
+        })
+    };
     let apply = move || {
-        let n = generation.get_untracked() + 1;
+        // Gone if the page was left while the defaults were fetched.
+        let Some(n) = generation.try_get_untracked().map(|g| g + 1) else {
+            return;
+        };
         generation.set(n);
+        unapplied.set_value(true);
         spawn_local(async move {
             ipc::sleep(APPLY_DEBOUNCE_MS).await;
-            if generation.get_untracked() != n {
+            // Superseded, or the page was left: the cleanup below applies it.
+            if generation.try_get_untracked() != Some(n) {
                 return;
             }
-            let Some(s) = settings.get_untracked() else { return };
-            let args = ProjectorSettingsSetArgs {
-                settings: s,
-                persist: true,
-            };
+            let Some(args) = take_unapplied() else { return };
             match ipc::invoke::<ProjectorSettingsSet>(&args).await {
                 Ok(_) => error.set(None),
                 Err(e) => error.set(Some(e)),
             }
         });
     };
+    // Leaving within the debounce keeps the change.
+    on_cleanup(move || {
+        let Some(args) = take_unapplied() else { return };
+        spawn_local(async move {
+            if let Err(e) = ipc::invoke::<ProjectorSettingsSet>(&args).await {
+                ipc::warn(&format!("projector: final change not saved: {}", e.message));
+            }
+        });
+    });
     let edit = move |f: Box<dyn FnOnce(&mut ProjectorSettings)>| {
         settings.update(|s| {
             if let Some(s) = s {

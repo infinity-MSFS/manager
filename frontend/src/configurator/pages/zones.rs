@@ -117,6 +117,11 @@ impl Zones {
         }
     }
 
+    /// The page is still open; a lookup may outlast it.
+    fn alive(self) -> bool {
+        self.training.try_with_untracked(|_| ()).is_some()
+    }
+
     fn write_training(self, next: Vec<TrainingZone>) {
         let no_fly = self.no_fly.get_untracked();
         self.cfg.update(|root| write_zones(root, &next, &no_fly));
@@ -220,6 +225,7 @@ impl Zones {
         let cfg = self.cfg;
         leptos::task::spawn_local(async move {
             match airspace_zone(cfg, a.name, a.designation, a.airspace_type).await {
+                _ if !self.alive() => {}
                 Ok(z) => {
                     if !self.push_training(z) {
                         cfg.toasts.warn("Zones", training_limit_message());
@@ -256,10 +262,12 @@ impl Zones {
         }
         leptos::task::spawn_local(async move {
             match mtr_zone(ident.clone(), family).await {
+                _ if !self.alive() => {}
                 Ok(Some(z)) => {
                     if self.push_training(z) {
                         if let Some(cb) = on_added {
-                            cb.run(());
+                            // The search panel may have closed meanwhile.
+                            let _ = cb.try_run(());
                         }
                     } else {
                         report(training_limit_message());
@@ -559,6 +567,7 @@ fn TrainingPanel(z: Zones) -> impl IntoView {
         }
         leptos::task::spawn_local(async move {
             match airspace_zone(cfg, row.name, row.designation, row.airspace_type).await {
+                _ if !z.alive() => {}
                 Ok(zone) => {
                     if z.push_training(zone) {
                         clear_search();

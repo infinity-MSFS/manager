@@ -36,9 +36,10 @@ fn can_scroll_y(el: &web_sys::Element, delta_y: f64) -> bool {
     if delta_y < 0.0 { !at_top } else { !at_bottom }
 }
 
-/// One frame of momentum panning.
+/// One frame of momentum panning. The last one may come after the page was
+/// left.
 fn glide(node: NodeRef<Div>, velocity: StoredValue<f64>, running: StoredValue<bool>) {
-    let (Some(el), Some(v)) = (node.get_untracked(), velocity.try_get_value()) else {
+    let (Some(Some(el)), Some(v)) = (node.try_get_untracked(), velocity.try_get_value()) else {
         let _ = running.try_set_value(false);
         return;
     };

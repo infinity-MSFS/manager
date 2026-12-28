@@ -51,7 +51,7 @@ pub(super) fn DllSourcePicker(editor: Editor, diag: RwSignal<Option<FlirDiag>>) 
         })
     });
     let refresh = move || async move {
-        let Some(settings) = editor.settings.get_untracked() else {
+        let Some(settings) = editor.settings.try_get_untracked().flatten() else {
             return;
         };
         match ipc::invoke::<FlirDllsCheck>(&settings).await {

@@ -112,7 +112,7 @@ fn CrashDialog(open: RwSignal<Option<FlirCrash>>, on_dismissed: Callback<String>
         if let Some(id) = id() {
             spawn_local(async move {
                 if ipc::invoke::<FlirCrashDismiss>(&args(&id)).await.is_ok() {
-                    on_dismissed.run(id);
+                    let _ = on_dismissed.try_run(id);
                 }
             });
         }

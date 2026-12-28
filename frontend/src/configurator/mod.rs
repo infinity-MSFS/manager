@@ -46,35 +46,38 @@ pub(crate) fn ConfigurePage() -> impl IntoView {
         async move { ipc::invoke::<cmd::CatalogFetch>(&channel).await }
     });
 
+    // Not a `<Suspense>`: that frees its views a tick after the page's
+    // signals, so a field that loses focus as the page goes would re-run
+    // views whose signals are gone. It would also hide the whole page for
+    // every later load inside it, such as a runway's approaches.
     view! {
         <Page>
-            <Suspense fallback=|| view! { <Skeleton class="h-96 w-full" /> }>
-                {move || {
-                    let id = product_id.get();
-                    catalog
-                        .get()
-                        .map(|result| match result {
-                            Err(error) => view! { <ErrorNote error=error /> }.into_any(),
-                            Ok(catalog) => {
-                                match catalog.products.into_iter().find(|p| p.id == id) {
-                                    None => view! { <Missing title="Unknown product" detail=format!("No catalog entry for \u{201c}{id}\u{201d}.") /> }
-                                        .into_any(),
-                                    Some(p) if p.configurator.is_none() => view! {
-                                        <Missing title=app.product_name(&p) detail="This product doesn\u{2019}t ship a configurator yet." />
-                                    }
-                                        .into_any(),
-                                    Some(p) => {
-                                        let product_ref = ProductRef {
-                                            product_id: p.id.clone(),
-                                            channel: channel.get_untracked(),
-                                        };
-                                        view! { <chrome::Chrome product=p product_ref=product_ref /> }.into_any()
-                                    }
+            {move || {
+                let id = product_id.get();
+                catalog
+                    .get()
+                    .map(|result| match result {
+                        Err(error) => view! { <ErrorNote error=error /> }.into_any(),
+                        Ok(catalog) => {
+                            match catalog.products.into_iter().find(|p| p.id == id) {
+                                None => view! { <Missing title="Unknown product" detail=format!("No catalog entry for \u{201c}{id}\u{201d}.") /> }
+                                    .into_any(),
+                                Some(p) if p.configurator.is_none() => view! {
+                                    <Missing title=app.product_name(&p) detail="This product doesn\u{2019}t ship a configurator yet." />
+                                }
+                                    .into_any(),
+                                Some(p) => {
+                                    let product_ref = ProductRef {
+                                        product_id: p.id.clone(),
+                                        channel: channel.get_untracked(),
+                                    };
+                                    view! { <chrome::Chrome product=p product_ref=product_ref /> }.into_any()
                                 }
                             }
-                        })
-                }}
-            </Suspense>
+                        }
+                    })
+                    .unwrap_or_else(|| view! { <Skeleton class="h-96 w-full" /> }.into_any())
+            }}
         </Page>
     }
 }

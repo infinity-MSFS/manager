@@ -108,8 +108,12 @@ pub(super) fn approach_widget(props: WidgetProps) -> AnyView {
             if icao.is_empty() || runway.is_empty() {
                 return (false, false);
             }
+            // Gone if the edit was a field committing as the page was left.
+            let Some(product) = cfg.product_ref.try_get_value() else {
+                return (false, false);
+            };
             let args = NavRunway {
-                product: cfg.product_ref(),
+                product,
                 icao,
                 runway,
             };
@@ -146,7 +150,11 @@ pub(super) fn approach_widget(props: WidgetProps) -> AnyView {
             };
             match ipc::invoke::<cmd::NavApproachData>(&args).await {
                 Ok(data) => {
-                    let updates = targets.with_value(|t| sibling_updates(&data, t));
+                    // Gone once the page was left during the lookup.
+                    let Some(updates) = targets.try_with_value(|t| sibling_updates(&data, t))
+                    else {
+                        return;
+                    };
                     // One write for the batch; the widget's own value goes
                     // through its callback so it stays in sync.
                     cfg.value

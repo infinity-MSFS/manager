@@ -272,7 +272,8 @@ fn FolderField(
         };
         if let Ok(Some(picked)) = ipc::invoke::<cmd::DialogPickFolder>(&request).await {
             draft.set(picked.clone());
-            on_save.run(Some(picked));
+            // May be gone if the page was left with the picker open.
+            let _ = on_save.try_run(Some(picked));
         }
     });
     let changed = Signal::derive(move || {

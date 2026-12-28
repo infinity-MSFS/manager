@@ -89,15 +89,24 @@ fn Performance() -> impl IntoView {
             }
             Err(e) => return error.set(Some(e)),
         }
-        let Some(module) = active.get_untracked() else {
+        // Any of these is gone once the page was left during the poll.
+        let (Some(active), Some(group), Some(query), Some(all_probes)) = (
+            active.try_get_untracked(),
+            group.try_get_untracked(),
+            query.try_get_untracked(),
+            all_probes.try_get_untracked(),
+        ) else {
+            return;
+        };
+        let Some(module) = active else {
             view_data.set(None);
             return;
         };
         let args = PerfViewArgs {
             module,
-            group: group.get_untracked(),
-            query: query.get_untracked(),
-            all_probes: all_probes.get_untracked(),
+            group,
+            query,
+            all_probes,
         };
         match ipc::invoke::<PerfViewGet>(&args).await {
             Ok(v) => view_data.set(v),
