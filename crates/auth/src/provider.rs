@@ -419,6 +419,15 @@ impl PkceIdentity {
         }
         self.keep(&tokens);
         let access = AccessToken::new(tokens.access_token.clone());
+        // What the account may use rides the access token, and a renewal is
+        // how a purchase made while signed in arrives. The profile is what
+        // every ownership check reads (the gauge link's, for the aircraft's
+        // DRM), so it follows the token: left as it was at sign-in, a product
+        // bought this session stayed "not owned" in the sim until the manager
+        // was restarted.
+        if let Some(profile) = state.profile.as_mut() {
+            profile.permissions = wire::token_permissions(&tokens.access_token);
+        }
         state.tokens = Some(tokens);
         Ok(access)
     }
@@ -809,6 +818,66 @@ mod tests {
         assert_eq!(hits.load(std::sync::atomic::Ordering::SeqCst), 1);
         assert_eq!(p.access_token().await.unwrap().expose(), "access-1");
         assert_eq!(p.store.load().unwrap().as_deref(), Some("refresh-1"));
+    }
+
+    /// A token server whose access token is a JWT carrying `permissions`.
+    fn permissions_token_server(permissions: &'static str) -> url::Url {
+        use base64::Engine;
+        use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { return };
+                let mut request = String::new();
+                let mut buf = [0u8; 4096];
+                while !request.contains("grant_type=") {
+                    match stream.read(&mut buf) {
+                        Ok(read) if read > 0 => {
+                            request.push_str(&String::from_utf8_lossy(&buf[..read]));
+                        }
+                        _ => break,
+                    }
+                }
+                let claims = URL_SAFE_NO_PAD
+                    .encode(format!(r#"{{"sub":"u","permissions":{permissions}}}"#));
+                let body = format!(
+                    r#"{{"access_token":"h.{claims}.s","refresh_token":"refresh-1","expires_in":3600}}"#
+                );
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+            }
+        });
+        url::Url::parse(&format!("http://{addr}/oauth/token")).unwrap()
+    }
+
+    /// A product bought while signed in: the renewed token carries it, and
+    /// the session's profile — what ownership is read from — must too.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_renewal_brings_the_profile_the_tokens_permissions() {
+        let mut p = provider();
+        p.cfg.endpoints.token = permissions_token_server(r#"["channel:beta","bought-today"]"#);
+        p.state.lock().await.sign_in(
+            expired("refresh-0"),
+            UserProfile {
+                subject: "u".into(),
+                name: None,
+                email: None,
+                picture: None,
+                permissions: vec!["channel:beta".into()],
+            },
+        );
+
+        p.renew().await.unwrap();
+
+        let SessionState::SignedIn { profile } = p.session().await else {
+            panic!("the renewal signed the session out");
+        };
+        assert_eq!(profile.permissions, ["channel:beta", "bought-today"]);
     }
 
     #[tokio::test(flavor = "multi_thread")]
