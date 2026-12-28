@@ -87,7 +87,8 @@ impl HttpContent {
     }
 
     /// Serves release notes from a URL template containing
-    /// [`Self::PRODUCT_PLACEHOLDER`].
+    /// [`Self::PRODUCT_PLACEHOLDER`] and, if each channel has its own,
+    /// [`Self::CHANNEL_PLACEHOLDER`].
     pub fn with_changelog_url(mut self, template: impl Into<String>) -> IpcResult<Self> {
         let template = template.into();
         let probe = template.replace(Self::PRODUCT_PLACEHOLDER, "probe");
@@ -132,7 +133,11 @@ impl ContentProvider for HttpContent {
         })
     }
 
-    async fn changelog(&self, product_id: &str) -> IpcResult<Vec<ChangelogEntry>> {
+    async fn changelog(
+        &self,
+        product_id: &str,
+        channel: Channel,
+    ) -> IpcResult<Vec<ChangelogEntry>> {
         let Some(template) = &self.changelog_url else {
             return Ok(Vec::new());
         };
@@ -145,7 +150,9 @@ impl ContentProvider for HttpContent {
                 format!("bad product id {product_id:?}"),
             ));
         }
-        let url = template.replace(Self::PRODUCT_PLACEHOLDER, product_id);
+        let url = template
+            .replace(Self::PRODUCT_PLACEHOLDER, product_id)
+            .replace(Self::CHANNEL_PLACEHOLDER, channel.as_str());
         let resp = self.http.get(url).send().await.map_err(network)?;
         match resp.status() {
             // No notes published for this product.
@@ -369,6 +376,11 @@ mod tests {
         assert!(
             content()
                 .with_changelog_url("https://example.com/notes/{product}")
+                .is_ok()
+        );
+        assert!(
+            content()
+                .with_changelog_url("https://example.com/notes/{product}?channel={channel}")
                 .is_ok()
         );
     }

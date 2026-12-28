@@ -11,8 +11,9 @@ define_commands! {
     /// The product catalog for a release channel.
     catalog_fetch => CatalogFetch(dto::Channel) -> catalog::Catalog;
 
-    /// Release notes, newest first. Empty when the product has none.
-    catalog_changelog => CatalogChangelog(catalog::ProductId) -> Vec<catalog::ChangelogEntry>;
+    /// A channel's release notes, newest first. Empty when the product has
+    /// none there.
+    catalog_changelog => CatalogChangelog(dto::ChangelogRequest) -> Vec<catalog::ChangelogEntry>;
     /// Liveries published for an aircraft. Install one with
     /// [`InstallStart`] using [`dto::livery_job_id`].
     catalog_liveries => CatalogLiveries(catalog::ProductId) -> catalog::LiveryCatalog;

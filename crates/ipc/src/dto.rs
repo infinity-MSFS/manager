@@ -379,6 +379,15 @@ pub fn parse_livery_job_id(id: &str) -> Option<(&str, &str)> {
 
 const LIVERY_PREFIX: &str = "livery:";
 
+/// A product's release notes on a channel. Stable's are not beta's: the same
+/// build may be another version there.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChangelogRequest {
+    pub product_id: ProductId,
+    pub channel: Channel,
+}
+
 /// Starts or resumes installing a product from a channel's catalog.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

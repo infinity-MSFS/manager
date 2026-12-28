@@ -38,8 +38,12 @@ pub trait ContentProvider: Send + Sync + std::fmt::Debug {
         )))
     }
 
-    /// Release notes, newest first.
-    async fn changelog(&self, _product_id: &str) -> IpcResult<Vec<ChangelogEntry>> {
+    /// The channel's release notes, newest first.
+    async fn changelog(
+        &self,
+        _product_id: &str,
+        _channel: Channel,
+    ) -> IpcResult<Vec<ChangelogEntry>> {
         Ok(Vec::new())
     }
 

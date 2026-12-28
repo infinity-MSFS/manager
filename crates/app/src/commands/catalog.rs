@@ -22,7 +22,11 @@ pub(crate) async fn catalog_changelog(
     state: State<'_, AppState>,
     args: Args<cmd::CatalogChangelog>,
 ) -> Out<cmd::CatalogChangelog> {
-    state.providers.content.changelog(&args).await
+    state
+        .providers
+        .content
+        .changelog(&args.product_id, args.channel)
+        .await
 }
 
 #[tauri::command]

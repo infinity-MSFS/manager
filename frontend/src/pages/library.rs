@@ -4,7 +4,7 @@
 use infinity_ipc::IpcErrorCode;
 use infinity_ipc::catalog::{ChangelogEntry, OwnershipPolicy, Product, ProductId};
 use infinity_ipc::commands as cmd;
-use infinity_ipc::dto::Channel;
+use infinity_ipc::dto::{ChangelogRequest, Channel};
 use infinity_ui::prelude::*;
 use leptos_router::hooks::use_navigate;
 use wasm_bindgen::JsCast;
@@ -493,7 +493,11 @@ fn ProductRow(index: usize, product: Product, channel: Channel) -> impl IntoView
         }
     });
     let changelog = LocalResource::new(move || async move {
-        ipc::invoke::<cmd::CatalogChangelog>(&id.get_value())
+        let request = ChangelogRequest {
+            product_id: id.get_value(),
+            channel,
+        };
+        ipc::invoke::<cmd::CatalogChangelog>(&request)
             .await
             .unwrap_or_default()
     });

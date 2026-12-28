@@ -10,7 +10,7 @@ use infinity_providers::Providers;
 const DEFAULT_CATALOG_URL: &str = "https://manager.infinity-simulations.com/v1/catalog/{channel}";
 const DEFAULT_EFB_DOCS_URL: &str = "https://manager.infinity-simulations.com/v1/efb/";
 const DEFAULT_CHANGELOG_URL: &str =
-    "https://manager.infinity-simulations.com/v1/changelog/{product}";
+    "https://manager.infinity-simulations.com/v1/changelog/{product}?channel={channel}";
 
 fn main() -> ExitCode {
     infinity_app::init_logging();
