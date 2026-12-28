@@ -458,6 +458,7 @@ pub enum PresignArtifact {
 #[serde(rename_all = "camelCase")]
 pub struct DepotPresignRequest {
     pub product_id: ProductId,
+    pub channel: crate::dto::Channel,
     pub keys: Vec<String>,
 }
 

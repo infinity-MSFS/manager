@@ -17,9 +17,12 @@ pub trait ContentProvider: Send + Sync + std::fmt::Debug {
 
     async fn catalog(&self, channel: Channel) -> IpcResult<Catalog>;
 
+    /// A download URL for an artifact of `product`, as `channel`'s catalog
+    /// lists it. Another channel may hold another release.
     async fn resolve_download(
         &self,
         product: &Product,
+        channel: Channel,
         artifact: PresignArtifact,
     ) -> IpcResult<DownloadUrl>;
 
@@ -30,6 +33,7 @@ pub trait ContentProvider: Send + Sync + std::fmt::Debug {
     async fn resolve_depot_packs(
         &self,
         product: &Product,
+        _channel: Channel,
         _keys: &[String],
     ) -> IpcResult<Vec<DownloadUrl>> {
         Err(IpcError::unsupported(format!(

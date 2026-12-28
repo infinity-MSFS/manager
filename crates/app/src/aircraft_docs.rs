@@ -300,6 +300,7 @@ mod tests {
         async fn resolve_download(
             &self,
             _: &Product,
+            _: Channel,
             _: PresignArtifact,
         ) -> IpcResult<DownloadUrl> {
             Err(IpcError::unsupported("not asked"))

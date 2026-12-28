@@ -223,6 +223,7 @@ impl ContentProvider for HttpContent {
     async fn resolve_download(
         &self,
         product: &Product,
+        _channel: Channel,
         artifact: PresignArtifact,
     ) -> IpcResult<DownloadUrl> {
         if !matches!(product.ownership, OwnershipPolicy::Free) {
@@ -250,6 +251,7 @@ impl ContentProvider for HttpContent {
     async fn resolve_depot_packs(
         &self,
         product: &Product,
+        _channel: Channel,
         keys: &[String],
     ) -> IpcResult<Vec<DownloadUrl>> {
         if !matches!(product.ownership, OwnershipPolicy::Free) {
