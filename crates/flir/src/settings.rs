@@ -31,6 +31,8 @@ pub fn default_camera() -> NoseCamera {
     // sim's world, and the same -26.24 put the camera 42 m under Honolulu
     // and 73 m under Heathrow. That number less Austin's geoid is 0.77; the
     // retune landed 8 cm from it.
+    //
+    // The near clip was retuned on 28 Dec 2026, from 8.45.
     // TODO_DATA(nose-datum): the turret's station on the MD-10 is not
     // measured, and neither is where the model's datum lies.
     NoseCamera {
@@ -40,7 +42,7 @@ pub fn default_camera() -> NoseCamera {
         pitch_deg: -3.9,
         yaw_deg: 0.0,
         fov_deg: 27.9,
-        near_m: 8.45,
+        near_m: 12.4,
     }
 }
 

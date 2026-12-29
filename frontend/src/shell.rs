@@ -5,7 +5,10 @@ use infinity_ipc::commands as cmd;
 use infinity_ipc::dto::{CloseBehavior, SessionState};
 use infinity_ui::prelude::*;
 use infinity_ui::{AccountItem, AccountMenu, TopNav, TopNavItem};
+use leptos::html::Div;
 use leptos_router::hooks::{use_location, use_navigate};
+use wasm_bindgen::JsCast;
+use wasm_bindgen::closure::Closure;
 
 use crate::brand::InfinityMark;
 use crate::editorial::EYEBROW;
@@ -185,7 +188,14 @@ fn ChromeButton(
 pub(crate) fn NavBar() -> impl IntoView {
     let location = use_location();
     let navigate = use_navigate();
-    let active = Signal::derive(move || location.pathname.get());
+    // The tabs move when the actions beside them change width (`nav.app-nav`
+    // in app.css), and `TopNav` places its underline only when `active`, the
+    // tabs or the window change: reading `reflow` here has it measure again.
+    let reflow = RwSignal::new(0_u32);
+    let active = Signal::derive(move || {
+        reflow.track();
+        location.pathname.get()
+    });
     let app = use_app();
     let extensions = use_extensions();
     let items = Signal::derive(move || {
@@ -208,9 +218,52 @@ pub(crate) fn NavBar() -> impl IntoView {
             active=active
             on_select=Callback::new(move |href: String| navigate(&href, Default::default()))
             brand=ViewFn::from(|| ())
-            actions=ViewFn::from(|| view! { <NavActions /> <NavMenus /> <AccountControls /> })
+            actions=ViewFn::from(move || view! { <NavActionRow reflow=reflow /> })
             breakpoint=0.0
         />
+    }
+}
+
+/// Everything right of the tabs, never narrower than its content: the bar's
+/// grid (app.css) gives it that width and the tabs what is left. `reflow` is
+/// bumped whenever the width changes.
+#[component]
+fn NavActionRow(reflow: RwSignal<u32>) -> impl IntoView {
+    let row: NodeRef<Div> = NodeRef::new();
+    let observer =
+        StoredValue::new_local(None::<(web_sys::ResizeObserver, Closure<dyn FnMut(js_sys::Array)>)>);
+    Effect::new(move |installed: Option<bool>| {
+        if installed == Some(true) {
+            return true;
+        }
+        let Some(row) = row.get() else {
+            return false;
+        };
+        let callback = Closure::<dyn FnMut(js_sys::Array)>::new(move |_: js_sys::Array| {
+            reflow.try_update(|n| *n = n.wrapping_add(1));
+        });
+        let Ok(ro) = web_sys::ResizeObserver::new(callback.as_ref().unchecked_ref()) else {
+            return true;
+        };
+        ro.observe(&row);
+        observer.set_value(Some((ro, callback)));
+        true
+    });
+    on_cleanup(move || {
+        observer.update_value(|slot| {
+            if let Some((ro, _)) = slot.take() {
+                ro.disconnect();
+            }
+        });
+    });
+
+    view! {
+        // The padding keeps the tabs off it once they stand side by side.
+        <div node_ref=row class="flex w-max shrink-0 items-center gap-3 pl-6">
+            <NavActions />
+            <NavMenus />
+            <AccountControls />
+        </div>
     }
 }
 
