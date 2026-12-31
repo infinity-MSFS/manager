@@ -46,16 +46,24 @@ pub fn default_camera() -> NoseCamera {
     }
 }
 
-/// The HUD's look, as tuned on the manager's FLIR page (20 Dec 2026). It is
-/// not the pipeline's HUD preset: harder gamma and detail, and a gain
-/// control that clips and flattens more and settles faster. No sensor noise.
+/// The HUD's look. It is not the pipeline's HUD preset: a gentler tone
+/// curve, and a gain control that settles faster. No sensor noise.
+///
+/// Chosen 30 Dec 2026 on frames from nine weather presets (day and night,
+/// runway 36 at Austin) once the picture had the sim's own cloud layer. The
+/// look before it (gamma 8, clip 0.18, plateau 0.69, detail 4, tuned
+/// 20 Dec 2026 when the sky held nothing to see) put the whole sky at
+/// black, clouds with it: a cloud is only some degrees colder than the
+/// ground, and that curve gave everything below the ground's level away.
+/// With this one an overcast, a scattered layer and a clear sky are three
+/// different pictures, and the ground stays at mid level.
 pub fn default_look() -> SensorLook {
     SensorLook {
-        gamma: 8.0,
+        gamma: 2.2,
         brightness: 0.52,
-        detail_gain: 4.0,
-        agc_clip: 0.18,
-        agc_plateau: 0.69,
+        detail_gain: 2.0,
+        agc_clip: 0.02,
+        agc_plateau: 0.5,
         agc_speed: 0.67,
         noise_sigma: 0.0,
     }

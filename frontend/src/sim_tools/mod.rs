@@ -22,6 +22,7 @@ use crate::ipc;
 use infinity_ui::prelude::*;
 
 pub use crash::FlirCrashNotice;
+pub use flir::Flir;
 pub use perf::Perf;
 pub use projector::{Projector, ProjectorSettingsSection};
 pub use terrain::{TerrainSettings, configurator_panel as terrain_panel};
@@ -74,6 +75,20 @@ pub fn register(extensions: &mut crate::Extensions, perf: crate::Gate, nav: crat
     extensions
         .nav_actions
         .push(|| view! { <FlirCrashNotice /> }.into_any());
+}
+
+/// Adds the FLIR panel as a page of its own behind `gate`, for an account
+/// that may see it and not the rest of the Perf page ([`register`] puts the
+/// same panel there as a tab). Display only, as every [`crate::Gate`] is:
+/// the plugin's FLIR commands answer whoever calls them.
+pub fn register_flir(extensions: &mut crate::Extensions, gate: crate::Gate, nav: crate::Nav) {
+    extensions.pages.push(crate::ExtensionPage {
+        slug: "flir",
+        label: "FLIR",
+        gate,
+        nav,
+        view: || view! { <Flir /> }.into_any(),
+    });
 }
 
 /// Runs `tick` every `every_ms` while the calling component is mounted.

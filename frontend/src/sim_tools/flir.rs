@@ -22,7 +22,7 @@
 //!      world. If it tilts or runs the wrong way, flip "invert bank" /
 //!      "invert pitch" (the pose feed's sign convention is unflown).
 
-use crate::editorial::ErrorNote;
+use crate::editorial::{ErrorNote, Page, PageHead};
 use crate::ipc;
 use infinity_ipc::IpcError;
 use infinity_sim_tools_ipc::flir::{
@@ -142,6 +142,24 @@ impl Editor {
                 />
             </div>
         }
+    }
+}
+
+/// The FLIR panel as a page of its own: for an edition that lets an account
+/// see it without the Perf page it is otherwise a tab of
+/// ([`super::register_flir`]).
+#[component]
+pub fn Flir() -> impl IntoView {
+    view! {
+        <Page>
+            <PageHead
+                eyebrow="Infinity / Diagnostics"
+                title="FLIR"
+                accent="live."
+                lead="The MD-10 HUD's FLIR: what the engine is doing, the picture as the gauge receives it, and its settings."
+            />
+            <FlirPanel />
+        </Page>
     }
 }
 

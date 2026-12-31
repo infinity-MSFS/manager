@@ -398,8 +398,10 @@ mod worker {
 
     use super::*;
 
-    use flir_pipeline::decode::{self, ROLE_COLOR, ROLE_DEPTH};
-    use flir_pipeline::{CloudParams, Pipeline};
+    use flir_pipeline::decode::{
+        self, DXGI_R16_FLOAT, ROLE_CLOUD, ROLE_CLOUD_RANGE, ROLE_COLOR, ROLE_DEPTH,
+    };
+    use flir_pipeline::{CloudBytes, CloudParams, Layers, Pipeline, View};
     use flir_stream::grain::strength_for_sigma;
     use infinity_viewports_host::camera::CameraLink;
     use infinity_viewports_host::geo::aircraft_pose;
@@ -1341,6 +1343,20 @@ mod worker {
                 .find(|l| l.role == ROLE_COLOR)
                 .filter(|c| c.width as usize == w && c.height as usize == h)
                 .map(|c| (c.format, &c.bytes[..]));
+            // The sim's own cloud layer, from a capture that streams it
+            // (an older one sends depth and colour only, and the clouds
+            // are then looked for in the colour).
+            let cloud_layer = |role: u32| {
+                frame
+                    .layers
+                    .iter()
+                    .find(|l| l.role == role && l.format == DXGI_R16_FLOAT)
+                    .filter(|l| l.width as usize == w && l.height as usize == h)
+                    .map(|l| &l.bytes[..])
+            };
+            let cloud = cloud_layer(ROLE_CLOUD)
+                .zip(cloud_layer(ROLE_CLOUD_RANGE))
+                .map(|(opacity, range)| CloudBytes { opacity, range });
 
             let started = Instant::now();
             let pose_pos = sample.map(|x| (x.lat_deg, x.lon_deg, x.alt_ft * FEET_TO_M));
@@ -1360,12 +1376,26 @@ mod worker {
                 alt_m: settings.cloud_alt_m,
                 ..CloudParams::default()
             };
+            // Where the picture looks, as the camera was posed: a cloud is
+            // then as cold as the air at its own height.
+            self.pipeline.view = sample.map(|x| {
+                let sign = |invert: bool| if invert { -1.0 } else { 1.0 };
+                View {
+                    vfov_deg: settings.camera.fov_deg,
+                    pitch_deg: settings.camera.pitch_deg
+                        + (sign(settings.invert_pitch) * x.pitch_deg) as f32,
+                    bank_deg: (sign(settings.invert_bank) * x.bank_deg) as f32,
+                }
+            });
             let size = report.size.clamp(MIN_SIZE, flir_stream::MAX_SIZE) as usize;
             // Straight from the layers' bytes: only the centre square the
             // display shows is decoded at all.
-            let gray = self
-                .pipeline
-                .develop_layers(&depth_layer.bytes, colour, w, h, &env, size);
+            let layers = Layers {
+                depth: &depth_layer.bytes,
+                colour,
+                cloud,
+            };
+            let gray = self.pipeline.develop_frame(&layers, w, h, &env, size);
             let develop_ms = started.elapsed().as_secs_f32() * 1000.0;
 
             self.seq = self.seq.max(first_seq()).wrapping_add(1);
