@@ -3,6 +3,7 @@
     "resources": {
       "resources/faa_mtr.sqlite": "resources/faa_mtr.sqlite",
       "resources/pdfium.dll": "resources/pdfium.dll",
+      "resources/SimConnect.dll": "SimConnect.dll",
       "resources/viewports/": "viewports/"
     }
   }

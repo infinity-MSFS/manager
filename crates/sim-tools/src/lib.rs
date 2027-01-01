@@ -9,18 +9,27 @@
 //! [`BridgeManager`], which the community app creates in its own setup.
 //! Plugins are set up before that, so the bridges are wired on
 //! [`tauri::RunEvent::Ready`].
+//!
+//! The FLIR is Windows only: its camera is two DLLs injected into the sim.
+//! Elsewhere neither the engine nor its pipeline is compiled in, no FLIR
+//! bridge is bound, and the FLIR commands answer `Unsupported` (the
+//! contract, and so the UI, is the same build on every platform).
 
+#[cfg(windows)]
 mod flir;
 mod perf;
 mod projector;
 mod terrain;
 
-use std::path::{Path, PathBuf};
+#[cfg(windows)]
+use std::path::Path;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use infinity_bridge::{BridgeKind, BridgeManager, BridgeSpec};
+#[cfg(windows)]
 use infinity_flir_engine::FlirEngine;
 use infinity_ipc::{Command, IpcError, IpcResult};
 use infinity_projector::ProjectorEngine;
@@ -33,6 +42,7 @@ use tokio::sync::broadcast::error::RecvError;
 
 /// The longest the manager's exit waits for the FLIR DLLs to leave the
 /// sim (two ordered unloads, each confirmed).
+#[cfg(windows)]
 const FLIR_EXIT_UNLOAD: std::time::Duration = std::time::Duration::from_secs(6);
 
 type Out<C> = IpcResult<<C as Command>::Output>;
@@ -69,6 +79,7 @@ pub fn init(config: Config) -> TauriPlugin<Wry> {
                 .build()?;
             app.manage(SimTools {
                 terrain: TerrainEngine::spawn()?,
+                #[cfg(windows)]
                 flir: FlirEngine::spawn(app_data.clone()),
                 projector: ProjectorEngine::spawn(app_data.clone()),
                 app_data,
@@ -87,6 +98,7 @@ pub fn init(config: Config) -> TauriPlugin<Wry> {
             RunEvent::Ready => start(app),
             // Leave nothing injected behind: the sim would keep rendering the
             // nose view and hold the DLLs until it exits.
+            #[cfg(windows)]
             RunEvent::Exit => {
                 if let Some(state) = app.try_state::<SimTools>()
                     && !state.flir.unload_and_wait(FLIR_EXIT_UNLOAD)
@@ -109,6 +121,7 @@ pub(crate) struct SimTools {
     download: tokio::sync::Mutex<Option<JoinHandle<()>>>,
     /// A download prompt is on screen.
     prompting: AtomicBool,
+    #[cfg(windows)]
     flir: FlirEngine,
     projector: ProjectorEngine,
     perf: Arc<Mutex<perf::Perf>>,
@@ -135,6 +148,7 @@ fn start(app: &AppHandle) {
     };
     let bridges = bridges.inner().clone();
     terrain::serve(app, &bridges);
+    #[cfg(windows)]
     flir::serve(&state.flir, &bridges);
     projector::serve(&state.projector, &bridges);
     serve_perf(&state.perf, &bridges);
@@ -245,21 +259,25 @@ async fn terrain_cancel(app: AppHandle) -> Out<contract::TerrainCancel> {
     Ok(())
 }
 
+#[cfg(windows)]
 #[tauri::command]
 async fn flir_diag(state: State<'_, SimTools>) -> Out<contract::FlirDiagGet> {
     Ok(state.flir.diag())
 }
 
+#[cfg(windows)]
 #[tauri::command]
 async fn flir_settings_get(state: State<'_, SimTools>) -> Out<contract::FlirSettingsGet> {
     Ok(state.flir.settings())
 }
 
+#[cfg(windows)]
 #[tauri::command]
 async fn flir_settings_default() -> Out<contract::FlirSettingsDefault> {
     Ok(infinity_flir_engine::settings::defaults())
 }
 
+#[cfg(windows)]
 #[tauri::command]
 async fn flir_settings_set(
     state: State<'_, SimTools>,
@@ -272,12 +290,14 @@ async fn flir_settings_set(
         .map_err(IpcError::from)
 }
 
+#[cfg(windows)]
 #[tauri::command]
 async fn flir_unload(state: State<'_, SimTools>) -> Out<contract::FlirUnload> {
     state.flir.unload();
     Ok(())
 }
 
+#[cfg(windows)]
 #[tauri::command]
 async fn flir_preview(
     state: State<'_, SimTools>,
@@ -290,6 +310,7 @@ async fn flir_preview(
         .map_err(IpcError::from)
 }
 
+#[cfg(windows)]
 #[tauri::command]
 async fn flir_crashes(state: State<'_, SimTools>) -> Out<contract::FlirCrashesGet> {
     let engine = state.flir.clone();
@@ -298,6 +319,7 @@ async fn flir_crashes(state: State<'_, SimTools>) -> Out<contract::FlirCrashesGe
         .map_err(join_error)
 }
 
+#[cfg(windows)]
 fn no_report(id: &str) -> IpcError {
     IpcError::new(
         infinity_ipc::IpcErrorCode::ValidationFailed,
@@ -305,6 +327,7 @@ fn no_report(id: &str) -> IpcError {
     )
 }
 
+#[cfg(windows)]
 #[tauri::command]
 async fn flir_crash_text(
     state: State<'_, SimTools>,
@@ -320,6 +343,7 @@ async fn flir_crash_text(
     .map_err(join_error)?
 }
 
+#[cfg(windows)]
 #[tauri::command]
 async fn flir_crash_dismiss(
     state: State<'_, SimTools>,
@@ -332,6 +356,7 @@ async fn flir_crash_dismiss(
         .map_err(IpcError::from)
 }
 
+#[cfg(windows)]
 #[tauri::command]
 async fn flir_crash_open(
     app: AppHandle,
@@ -352,6 +377,7 @@ async fn flir_crash_open(
         .map_err(|e| IpcError::internal(format!("open {shown}: {e}")))
 }
 
+#[cfg(windows)]
 #[tauri::command]
 async fn flir_crash_save(
     app: AppHandle,
@@ -382,6 +408,7 @@ async fn flir_crash_save(
     .map_err(join_error)?
 }
 
+#[cfg(windows)]
 #[tauri::command]
 async fn flir_dlls_check(
     state: State<'_, SimTools>,
@@ -393,6 +420,7 @@ async fn flir_dlls_check(
         .map_err(join_error)
 }
 
+#[cfg(windows)]
 #[tauri::command]
 async fn flir_dll_pick(
     app: AppHandle,
@@ -432,6 +460,36 @@ async fn flir_dll_pick(
     .await
     .map_err(join_error)
 }
+
+/// The FLIR commands where there is no nose camera to inject. Each answers
+/// [`IpcError::unsupported`]: a command that was simply not registered
+/// would read to the UI as a broken build.
+#[cfg(not(windows))]
+macro_rules! flir_unsupported {
+    ($($name:ident => $command:ident),* $(,)?) => {$(
+        #[tauri::command]
+        async fn $name() -> Out<contract::$command> {
+            Err(IpcError::unsupported("the FLIR nose camera needs Windows"))
+        }
+    )*};
+}
+
+#[cfg(not(windows))]
+flir_unsupported![
+    flir_diag => FlirDiagGet,
+    flir_settings_get => FlirSettingsGet,
+    flir_settings_default => FlirSettingsDefault,
+    flir_settings_set => FlirSettingsSet,
+    flir_unload => FlirUnload,
+    flir_preview => FlirPreviewGet,
+    flir_crashes => FlirCrashesGet,
+    flir_crash_text => FlirCrashText,
+    flir_crash_dismiss => FlirCrashDismiss,
+    flir_crash_open => FlirCrashOpen,
+    flir_crash_save => FlirCrashSave,
+    flir_dlls_check => FlirDllsCheck,
+    flir_dll_pick => FlirDllPick,
+];
 
 #[tauri::command]
 async fn perf_overview(state: State<'_, SimTools>) -> Out<contract::PerfOverviewGet> {

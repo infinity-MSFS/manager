@@ -38,9 +38,16 @@ fn args(id: &str) -> FlirCrashArgs {
 pub fn FlirCrashNotice() -> impl IntoView {
     let crashes = RwSignal::new(Vec::<FlirCrash>::new());
     let open = RwSignal::new(None::<FlirCrash>);
+    // A build with no FLIR (Linux) says so once, and is not asked again.
+    let no_flir = StoredValue::new(false);
     poll(POLL_MS, move || async move {
-        if let Ok(list) = ipc::invoke::<FlirCrashesGet>(&()).await {
-            crashes.set(list);
+        if no_flir.get_value() {
+            return;
+        }
+        match ipc::invoke::<FlirCrashesGet>(&()).await {
+            Ok(list) => crashes.set(list),
+            Err(e) if e.code == infinity_ipc::IpcErrorCode::Unsupported => no_flir.set_value(true),
+            Err(_) => {}
         }
     });
     let newest = move || crashes.with(|c| c.iter().find(|c| !c.dismissed).cloned());

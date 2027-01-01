@@ -215,11 +215,12 @@ pub(crate) fn refresh(folder: &Path, newest: Option<&str>) -> Result<()> {
         .join(folder_name(folder))
         .join(THUMBNAIL);
     match order.iter().find_map(|id| find_thumbnail(&own(id))) {
+        // The picture is not worth an install. Stopping here would also
+        // leave the member's files out of `layout.json`, unseen by the sim.
         Some(source) => {
-            if let Some(parent) = thumbnail.parent() {
-                std::fs::create_dir_all(parent).at(parent)?;
+            if let Err(e) = place_thumbnail(&source, &thumbnail) {
+                tracing::warn!(error = %e, "could not update the shared folder's thumbnail; keeping the one it has");
             }
-            std::fs::copy(&source, &thumbnail).at(&thumbnail)?;
         }
         None => remove_generated_thumbnail(folder, &thumbnail),
     }
@@ -327,6 +328,21 @@ fn child_ignoring_case(dir: &Path, name: &str) -> Option<PathBuf> {
         .flatten()
         .find(|e| e.file_name().to_string_lossy().eq_ignore_ascii_case(name))
         .map(|e| e.path())
+}
+
+/// Makes `thumbnail` a copy of `source`, by a new file renamed over it
+/// like the folder's other files. Copying onto it in place fails when the
+/// thumbnail there is read-only, and would carry that mark over from a
+/// read-only source, failing on the next install instead.
+fn place_thumbnail(source: &Path, thumbnail: &Path) -> Result<()> {
+    let bytes = std::fs::read(source).at(source)?;
+    if std::fs::read(thumbnail).is_ok_and(|held| held == bytes) {
+        return Ok(());
+    }
+    if let Some(parent) = thumbnail.parent() {
+        std::fs::create_dir_all(parent).at(parent)?;
+    }
+    write_atomic(thumbnail, &bytes).at(thumbnail)
 }
 
 fn remove_generated_thumbnail(folder: &Path, thumbnail: &Path) {
@@ -456,6 +472,119 @@ mod tests {
             ".infinity/members/livery.dc10.fedex"
         );
         assert_eq!(product_of("livery.dc10.fedex"), "livery:dc10:fedex");
+    }
+
+    const FOLDER: &str = "test-liveries";
+
+    /// A shared folder under `root`, empty.
+    fn shared_folder(root: &Path) -> PathBuf {
+        let folder = root.join(FOLDER);
+        open(&folder, "Test Liveries").unwrap();
+        folder
+    }
+
+    /// Adds a member as an install leaves it: one file of its own in the
+    /// folder, its thumbnail kept aside.
+    fn add_member(folder: &Path, name: &str, thumbnail: &[u8]) -> String {
+        let id = format!("livery:test:{name}");
+        let own = folder
+            .join(member_rel(&id))
+            .join(OWN)
+            .join("ContentInfo")
+            .join(name);
+        std::fs::create_dir_all(&own).unwrap();
+        std::fs::write(own.join(THUMBNAIL), thumbnail).unwrap();
+        let livery = folder.join("SimObjects").join(name);
+        std::fs::create_dir_all(&livery).unwrap();
+        std::fs::write(livery.join("livery.cfg"), name).unwrap();
+        id
+    }
+
+    fn thumbnail_of(folder: &Path) -> PathBuf {
+        folder.join("ContentInfo").join(FOLDER).join(THUMBNAIL)
+    }
+
+    fn layout_paths(folder: &Path) -> Vec<String> {
+        let layout: Value =
+            serde_json::from_slice(&std::fs::read(folder.join(LAYOUT)).unwrap()).unwrap();
+        layout["content"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|e| e["path"].as_str().unwrap().to_owned())
+            .collect()
+    }
+
+    fn mark_read_only(path: &Path) {
+        let mut permissions = std::fs::metadata(path).unwrap().permissions();
+        permissions.set_readonly(true);
+        std::fs::set_permissions(path, permissions).unwrap();
+    }
+
+    #[test]
+    fn a_read_only_folder_takes_another_member() {
+        let tmp = tempfile::tempdir().unwrap();
+        let folder = shared_folder(tmp.path());
+        let a = add_member(&folder, "a", b"picture of a");
+        refresh(&folder, Some(&a)).unwrap();
+        assert_eq!(
+            std::fs::read(thumbnail_of(&folder)).unwrap(),
+            b"picture of a"
+        );
+        // As Explorer's "Read-only" box on the folder leaves it.
+        for file in [
+            thumbnail_of(&folder),
+            folder.join(LAYOUT),
+            folder.join(MANIFEST),
+        ] {
+            mark_read_only(&file);
+        }
+
+        let b = add_member(&folder, "b", b"picture of b");
+        refresh(&folder, Some(&b)).unwrap();
+        assert_eq!(
+            std::fs::read(thumbnail_of(&folder)).unwrap(),
+            b"picture of b"
+        );
+        assert!(layout_paths(&folder).contains(&"SimObjects/b/livery.cfg".to_owned()));
+    }
+
+    #[test]
+    fn a_read_only_members_thumbnail_is_not_passed_on() {
+        let tmp = tempfile::tempdir().unwrap();
+        let folder = shared_folder(tmp.path());
+        let a = add_member(&folder, "a", b"picture of a");
+        let own = folder
+            .join(member_rel(&a))
+            .join(OWN)
+            .join("ContentInfo/a")
+            .join(THUMBNAIL);
+        mark_read_only(&own);
+        refresh(&folder, Some(&a)).unwrap();
+        assert!(
+            !std::fs::metadata(thumbnail_of(&folder))
+                .unwrap()
+                .permissions()
+                .readonly()
+        );
+        // So the folder can be deleted again.
+        crate::depot::io::clear_read_only(&own);
+    }
+
+    #[test]
+    fn a_thumbnail_that_cannot_be_replaced_does_not_stop_the_install() {
+        let tmp = tempfile::tempdir().unwrap();
+        let folder = shared_folder(tmp.path());
+        // Something no file can be renamed over.
+        let blocked = thumbnail_of(&folder);
+        std::fs::create_dir_all(blocked.join("in the way")).unwrap();
+
+        let a = add_member(&folder, "a", b"picture of a");
+        refresh(&folder, Some(&a)).unwrap();
+        assert!(blocked.is_dir());
+        let layout = layout_paths(&folder);
+        assert_eq!(layout, ["SimObjects/a/livery.cfg"]);
+        assert!(folder.join(MANIFEST).is_file());
     }
 
     #[test]

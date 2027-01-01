@@ -536,6 +536,9 @@ mod worker {
         was_requested: bool,
         /// The core's last nose state (for the timeline).
         last_nose: Option<u16>,
+        /// Why there is no aircraft pose, as last logged (`None` while the
+        /// pose is live), so the log says it once per change.
+        pose_logged: Option<String>,
     }
 
     pub(super) fn run(shared: &Shared, tx: &watch::Sender<Option<Arc<Developed>>>) {
@@ -556,6 +559,7 @@ mod worker {
             watch: None,
             was_requested: false,
             last_nose: None,
+            pose_logged: None,
         };
         while !shared.stopping() {
             w.step();
@@ -1147,6 +1151,27 @@ mod worker {
             let Some(s) = self.session.as_mut() else {
                 return;
             };
+            // Without a pose the core never places the camera ("no aircraft
+            // pose; camera held" in its own log) and the HUD gets a picture
+            // that is not the view ahead. The core cannot say why: the reason
+            // is on this side (SimConnect.dll not found, the sim refusing
+            // the session, no reading). Said once per change.
+            let pose_problem = (pose.valid == 0).then(|| {
+                feed_error
+                    .clone()
+                    .unwrap_or_else(|| "no usable SimConnect reading".to_owned())
+            });
+            if pose_problem != self.pose_logged {
+                match &pose_problem {
+                    Some(why) => {
+                        warn!(%why, "flir: no aircraft pose; the camera cannot be placed");
+                        self.shared
+                            .note(crash::Kind::Warn, format!("no aircraft pose: {why}"));
+                    }
+                    None => info!("flir: aircraft pose live"),
+                }
+                self.pose_logged = pose_problem;
+            }
             forward_bridge_logs(self.shared, &s.sim);
 
             // A dead bridge (sim closed or crashed) drops the session.

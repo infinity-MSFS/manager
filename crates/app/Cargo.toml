@@ -57,6 +57,13 @@ url = { workspace = true }
 # Safe registry reads for finding the EFB browser engine (App Paths).
 windows-registry = "0.6"
 
+# Not used here: a pin. tauri-plugin-deep-link 2.6.2 (its newest 2.x) builds
+# an `ini::ParseOption` by naming its fields, in code only Linux compiles, and
+# rust-ini 0.21.2 added fields in a patch release, so every later 0.21 breaks
+# the Linux build. Drop this once the plugin builds against the newest rust-ini.
+[target.'cfg(target_os = "linux")'.dependencies]
+rust-ini = "=0.21.1"
+
 [lints]
 workspace = true
 

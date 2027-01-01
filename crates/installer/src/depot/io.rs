@@ -64,7 +64,8 @@ pub(crate) fn read_at(file: &File, buf: &mut [u8], offset: u64) -> io::Result<us
 }
 
 /// Writes `bytes` to `path` so a crash leaves either the old file or the
-/// new one: a sibling temp file, flushed, then renamed over.
+/// new one: a sibling temp file, flushed, then renamed over. A file marked
+/// read-only is replaced like any other.
 pub(crate) fn write_atomic(path: &std::path::Path, bytes: &[u8]) -> io::Result<()> {
     use std::io::Write;
     let mut name = path.file_name().unwrap_or_default().to_os_string();
@@ -75,7 +76,29 @@ pub(crate) fn write_atomic(path: &std::path::Path, bytes: &[u8]) -> io::Result<(
         f.write_all(bytes)?;
         f.sync_all()?;
     }
-    std::fs::rename(&tmp, path)
+    clear_read_only(path);
+    std::fs::rename(&tmp, path).inspect_err(|_| {
+        let _ = std::fs::remove_file(&tmp);
+    })
+}
+
+/// Takes the read-only mark off `path`, if it has one. Windows refuses to
+/// rename over a read-only file ("access is denied"), and a package folder
+/// gets that mark from outside the manager: Explorer's "Read-only" box on
+/// the folder, a restored backup, a copy from read-only media. Elsewhere a
+/// rename replaces such a file anyway.
+pub(crate) fn clear_read_only(path: &std::path::Path) {
+    #[cfg(windows)]
+    if let Ok(meta) = std::fs::metadata(path) {
+        let mut permissions = meta.permissions();
+        if permissions.readonly() {
+            #[allow(clippy::permissions_set_readonly_false)]
+            permissions.set_readonly(false);
+            let _ = std::fs::set_permissions(path, permissions);
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = path;
 }
 
 #[cfg(test)]

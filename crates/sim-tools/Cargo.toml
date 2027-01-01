@@ -14,14 +14,12 @@ publish.workspace = true
 [dependencies]
 infinity-sim-tools-ipc = { workspace = true }
 infinity-terrain = { workspace = true }
-infinity-flir-engine = { workspace = true }
 infinity-projector = { workspace = true }
 projector-stream = { workspace = true }
 infinity-bridge = { workspace = true }
 infinity-installer = { workspace = true }
 infinity-ipc = { workspace = true }
 infinity-persistence = { workspace = true }
-flir-stream = { workspace = true }
 base64 = { workspace = true }
 futures-util = "0.3"
 reqwest = { workspace = true }
@@ -32,6 +30,13 @@ tauri-plugin-dialog = { workspace = true }
 tauri-plugin-opener = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
+
+# The MD-10 HUD's FLIR: the nose camera is injected into the Windows sim, so
+# the engine, its thermal pipeline and its wire codec are Windows only. A
+# Linux build carries none of them; its FLIR commands answer `Unsupported`.
+[target.'cfg(windows)'.dependencies]
+infinity-flir-engine = { workspace = true }
+flir-stream = { workspace = true }
 
 [lints]
 workspace = true
