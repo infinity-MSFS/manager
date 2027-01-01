@@ -360,6 +360,61 @@ mod live_tests {
         assert_eq!(late, 0, "a deliberate close is not reported as gone");
     }
 
+    /// A site that takes half a second to answer, on this machine, and never
+    /// stops painting.
+    fn slow_site() -> String {
+        use std::io::{Read, Write};
+        let site = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+        let port = site.local_addr().expect("address").port();
+        std::thread::spawn(move || {
+            for stream in site.incoming() {
+                let Ok(mut stream) = stream else { return };
+                std::thread::spawn(move || {
+                    let _ = stream.read(&mut [0; 4096]);
+                    std::thread::sleep(Duration::from_millis(500));
+                    let page = "<title>slow</title><body><script>let n=0;setInterval(()=>\
+                        document.body.style.background=n++%2?'#123':'#321',50)</script>";
+                    let _ = write!(
+                        stream,
+                        "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\n\
+                         Connection: close\r\n\r\n{page}",
+                        page.len()
+                    );
+                });
+            }
+        });
+        format!("http://127.0.0.1:{port}/")
+    }
+
+    /// A screencast asked for while a navigation is in flight is refused
+    /// ("Not attached to an active page", since Edge 156), and a `data:` page
+    /// commits too soon to show it.
+    #[tokio::test]
+    #[ignore = "launches a real browser"]
+    async fn a_slow_page_still_sends_frames() {
+        if engine::discover().is_none() {
+            eprintln!("no Chromium found; skipping");
+            return;
+        }
+        let (p, seen, _) = provider("infinity-efb-browser-slow-test");
+        let site = slow_site();
+        p.open_checked("slow", &site, 400, 300, None).await;
+        // The page itself, not the blank one before it, and then another one
+        // it is sent on to.
+        for page in [site.clone(), format!("{site}next")] {
+            if page != site {
+                p.navigate("slow", &page).await;
+            }
+            wait_for(&seen, "the page", |n, d| {
+                n == "browser.state" && d["url"] == page.as_str() && d["title"] == "slow"
+            })
+            .await;
+            lock(&seen).clear();
+            wait_for(&seen, "browser.frame", |n, _| n == "browser.frame").await;
+        }
+        p.shutdown().await;
+    }
+
     #[tokio::test]
     #[ignore = "launches a real browser"]
     async fn focus_is_reported_and_edits_land_in_order() {

@@ -98,6 +98,9 @@ pub(super) struct Session {
     /// image loads it abandoned for newer ones.
     pending_ack: Mutex<Option<(u64, Value)>>,
     viewport: Mutex<(u32, u32)>,
+    /// Whether the engine has agreed to send frames; see [`Session::screencast`].
+    /// Held across the ask, so two of them are never in flight.
+    casting: tokio::sync::Mutex<bool>,
     last_seen: Mutex<Instant>,
     input: mpsc::UnboundedSender<InputEvent>,
     pub(super) focus: Arc<Focus>,
@@ -188,6 +191,29 @@ impl Session {
         self.emit("browser.frame", json!({ "seq": seq, "w": w, "h": h }));
     }
 
+    /// Asks for frames, unless they are coming already.
+    ///
+    /// The engine refuses while a navigation that leaves the page's process is
+    /// in flight ("Not attached to an active page", since Edge 156), and one
+    /// refusal used to be the end of it: a session that never sent a picture.
+    /// So it is asked on the blank page before anything is navigated, and
+    /// again whenever a page settles until it agrees. Once started it
+    /// survives every later navigation.
+    async fn screencast(&self) {
+        let mut casting = self.casting.lock().await;
+        if *casting {
+            return;
+        }
+        let (width, height) = *lock(&self.viewport);
+        match self
+            .call("Page.startScreencast", page::screencast(width, height))
+            .await
+        {
+            Ok(_) => *casting = true,
+            Err(e) => warn!(error = %e, "efb-browser: screencast did not start"),
+        }
+    }
+
     /// Reads navigation state out of the engine and sends `browser.state`.
     pub(super) async fn push_state(&self, loading: bool, error: Option<&str>) {
         match self.call("Page.getNavigationHistory", json!({})).await {
@@ -217,12 +243,12 @@ impl Session {
             // The screencast is bound to the size it started at: without a
             // restart every later frame is the old shape and every click lands
             // in the wrong place.
+            let mut casting = self.casting.lock().await;
             let _ = self.call("Page.stopScreencast", json!({})).await;
+            *casting = false;
             self.ack(None);
-            let _ = self
-                .call("Page.startScreencast", page::screencast(width, height))
-                .await;
         }
+        self.screencast().await;
         self.push_state(false, None).await;
         let latest = lock(&self.latest).as_ref().map(|f| f.seq);
         if let Some(seq) = latest {
@@ -386,6 +412,7 @@ pub(super) async fn start(
         latest: Mutex::new(None),
         pending_ack: Mutex::new(None),
         viewport: Mutex::new((width, height)),
+        casting: tokio::sync::Mutex::new(false),
         last_seen: Mutex::new(Instant::now()),
         input: input_tx,
         focus,
@@ -402,13 +429,8 @@ pub(super) async fn start(
         events_rx,
     ));
 
+    session.screencast().await;
     session.navigate(url).await;
-    if let Err(e) = session
-        .call("Page.startScreencast", page::screencast(width, height))
-        .await
-    {
-        warn!(error = %e, "efb-browser: screencast did not start");
-    }
     info!(session = id, "efb-browser: session started");
     Ok(session)
 }
@@ -555,16 +577,23 @@ async fn run_events(
             let s = s.clone();
             tokio::spawn(async move { s.push_state(loading, None).await });
         };
+        // Likewise, for a session the engine has refused its frames so far.
+        let screencast = || {
+            let s = s.clone();
+            tokio::spawn(async move { s.screencast().await });
+        };
         match event.method.as_str() {
             "Page.screencastFrame" => s.on_frame(&mut seq, &event.params),
             "Page.frameStartedLoading" => loading = true,
             "Page.frameStoppedLoading" => {
                 loading = false;
                 push_state(false);
+                screencast();
             }
             "Page.loadEventFired" => {
                 loading = false;
                 push_state(false);
+                screencast();
                 // An autofocused field (a search page's box) is ready for
                 // text the moment the page is.
                 let focus = s.focus.clone();
@@ -576,6 +605,7 @@ async fn run_events(
                 // own autofocus report.
                 if page::is_main_frame(&event.params) {
                     s.focus.clear();
+                    screencast();
                 }
                 push_state(loading);
             }
