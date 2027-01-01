@@ -1,9 +1,10 @@
 // Copyright (c) 2026 Infinity Simulations LLC.
 // SPDX-License-Identifier: MIT
 
-use infinity_ipc::catalog::Livery;
+use infinity_ipc::catalog::{Livery, LiveryCatalog, ProductId};
 use infinity_ipc::commands as cmd;
-use infinity_ipc::dto::{Channel, LiveryView, livery_job_id};
+use infinity_ipc::dto::{Channel, InstallRequest, InstalledPackage, LiveryView, livery_job_id};
+use infinity_ipc::{IpcError, IpcResult};
 use infinity_ui::icons::IconData;
 use infinity_ui::prelude::*;
 use leptos_router::hooks::use_params_map;
@@ -89,6 +90,7 @@ pub(crate) fn Liveries() -> impl IntoView {
                     />
                 </div>
                 <div class="ml-auto flex flex-wrap items-center gap-6">
+                    <UpdateAll catalog=catalog owned=owned />
                     <ShowPicker show=show />
                     <ViewPicker app=app current=layout />
                 </div>
@@ -170,6 +172,105 @@ pub(crate) fn Liveries() -> impl IntoView {
                 }}
             </Suspense>
         </Page>
+    }
+}
+
+/// Job ids of the installed liveries whose version is not the catalog's:
+/// the ones [`InstallControls`] offers an update or a reinstall for. Only
+/// liveries shown to an account owning `owned` count.
+fn outdated(
+    catalog: &LiveryCatalog,
+    owned: &[ProductId],
+    installed: &[InstalledPackage],
+) -> Vec<String> {
+    catalog
+        .liveries
+        .iter()
+        .filter(|l| catalog.shown_to(l, owned))
+        .filter_map(|l| {
+            let id = livery_job_id(&catalog.product_id, &l.id);
+            let package = installed.iter().find(|p| p.product_id == id)?;
+            (package.version.as_deref() != Some(l.version.as_str())).then_some(id)
+        })
+        .collect()
+}
+
+/// Updates every installed livery of the aircraft that is behind the
+/// catalog, whatever the page is filtered to; each runs as its own job.
+/// Hidden when none is behind.
+#[component]
+fn UpdateAll(
+    catalog: LocalResource<IpcResult<LiveryCatalog>>,
+    owned: Memo<Vec<ProductId>>,
+) -> impl IntoView {
+    let app = use_app();
+    let error = RwSignal::new(None::<IpcError>);
+    let behind = Memo::new(move |_| match catalog.get() {
+        Some(Ok(catalog)) => owned.with(|owned| {
+            app.installed
+                .with(|installed| outdated(&catalog, owned, installed))
+        }),
+        _ => Vec::new(),
+    });
+    // A livery with a job is already updating, or was paused or failed part
+    // way: its own row resumes or discards it.
+    let pending = Memo::new(move |_| {
+        app.jobs.with(|jobs| {
+            behind.with(|ids| {
+                ids.iter()
+                    .filter(|id| !jobs.contains_key(*id))
+                    .cloned()
+                    .collect::<Vec<_>>()
+            })
+        })
+    });
+    let update_all = Action::new_local(move |ids: &Vec<String>| {
+        let ids = ids.clone();
+        let channel = app.channel().get_untracked();
+        async move {
+            error.set(None);
+            for product_id in ids {
+                let request = InstallRequest {
+                    product_id,
+                    channel,
+                };
+                if let Err(e) = ipc::invoke::<cmd::InstallStart>(&request).await {
+                    error.set(Some(e));
+                }
+            }
+        }
+    });
+    let running = update_all.pending();
+    let input = update_all.input();
+    let offered = Memo::new(move |_| running.get() || !pending.with(Vec::is_empty));
+    // While they start, the count is of those being started, not of those left.
+    let count = move || {
+        input
+            .with(|ids| ids.as_ref().map(Vec::len))
+            .unwrap_or_else(|| pending.with(Vec::len))
+    };
+
+    view! {
+        {move || error.get().map(|e| view! { <ErrorNote error=e /> })}
+        {move || {
+            offered
+                .get()
+                .then(|| {
+                    view! {
+                        <Button
+                            variant=Variant::Solid
+                            size=Size::Sm
+                            icon=icons::REFRESH_CW
+                            loading=running
+                            on_click=Callback::new(move |()| {
+                                update_all.dispatch(pending.get_untracked());
+                            })
+                        >
+                            {move || format!("Update all ({})", count())}
+                        </Button>
+                    }
+                })
+        }}
     }
 }
 
@@ -390,5 +491,93 @@ fn LiveryRow(aircraft: String, livery: Livery, channel: Channel) -> impl IntoVie
                 />
             </div>
         </article>
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const AIRCRAFT: &str = "aerodynamics-t38c";
+
+    fn livery(id: &str, version: &str, tags: &[&str]) -> Livery {
+        Livery {
+            id: id.to_owned(),
+            name: id.to_owned(),
+            creator: String::new(),
+            version: version.to_owned(),
+            description: String::new(),
+            tags: tags.iter().map(|t| (*t).to_owned()).collect(),
+            contents: Vec::new(),
+            archive_url: String::new(),
+            archive_key: String::new(),
+            preview_url: String::new(),
+            gallery_urls: Vec::new(),
+            package_dir_name: id.to_owned(),
+            depot: None,
+        }
+    }
+
+    fn installed(livery: &str, version: Option<&str>) -> InstalledPackage {
+        InstalledPackage {
+            product_id: livery_job_id(AIRCRAFT, livery),
+            version: version.map(str::to_owned),
+            path: String::new(),
+            package_dir_name: livery.to_owned(),
+            installed_at: None,
+        }
+    }
+
+    fn catalog(liveries: Vec<Livery>) -> LiveryCatalog {
+        LiveryCatalog {
+            schema_version: 1,
+            product_id: AIRCRAFT.to_owned(),
+            shared_folder: None,
+            tag_requires: [("Premium".to_owned(), "t38c-premium".to_owned())].into(),
+            liveries,
+            expires_at: String::new(),
+        }
+    }
+
+    #[test]
+    fn outdated_is_the_installed_liveries_behind_the_catalog() {
+        let catalog = catalog(vec![
+            livery("current", "1.2.0", &[]),
+            livery("behind", "1.2.0", &[]),
+            livery("unknown", "1.2.0", &[]),
+            livery("absent", "1.2.0", &[]),
+        ]);
+        let installed = [
+            installed("current", Some("1.2.0")),
+            installed("behind", Some("1.1.0")),
+            installed("unknown", None),
+            // Another aircraft's, and the aircraft itself.
+            InstalledPackage {
+                product_id: livery_job_id("other", "absent"),
+                ..installed("absent", Some("1.0.0"))
+            },
+            InstalledPackage {
+                product_id: AIRCRAFT.to_owned(),
+                ..installed("absent", Some("1.0.0"))
+            },
+        ];
+        assert_eq!(
+            outdated(&catalog, &[], &installed),
+            [
+                livery_job_id(AIRCRAFT, "behind"),
+                livery_job_id(AIRCRAFT, "unknown")
+            ]
+        );
+    }
+
+    #[test]
+    fn outdated_leaves_out_liveries_the_account_is_not_shown() {
+        let catalog = catalog(vec![livery("gated", "2.0.0", &["premium"])]);
+        let installed = [installed("gated", Some("1.0.0"))];
+        assert!(outdated(&catalog, &[], &installed).is_empty());
+        assert_eq!(
+            outdated(&catalog, &["t38c-premium".to_owned()], &installed),
+            [livery_job_id(AIRCRAFT, "gated")]
+        );
     }
 }
