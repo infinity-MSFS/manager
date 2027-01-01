@@ -50,7 +50,8 @@ on this one.
   Windows service or systemd user units.
 
 Windows is the main platform. The code also supports Linux with the simulator
-running under Proton, but the FLIR camera is Windows only.
+running under Proton. The FLIR camera is Windows only: a Linux build does not
+compile it in, and its page says so.
 
 ## Building
 
