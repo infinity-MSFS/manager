@@ -1,12 +1,11 @@
 // Copyright (c) 2026 Infinity Simulations LLC.
 // SPDX-License-Identifier: MIT
 
-use infinity_ui::BackgroundGradientAnimation;
 use infinity_ui::prelude::*;
 use leptos_router::components::{Route, Router, Routes};
 use leptos_router::path;
 
-use crate::brand::{PALETTE, ramp};
+use crate::backdrop::Backdrop;
 use crate::ext::{self, Extensions, use_extensions};
 use crate::notices::{self, NoticeLayer};
 use crate::pages;
@@ -45,50 +44,6 @@ fn Background() -> impl IntoView {
         .iter()
         .map(|view| view())
         .collect_view()
-}
-
-#[component]
-fn Backdrop() -> impl IntoView {
-    let reduce = use_app().reduce_motion();
-    let low_performance = webgl_support().is_low_performance();
-    let still = Signal::derive(move || low_performance || reduce.get());
-
-    Effect::new(move |_| {
-        if let Some(root) = document().document_element() {
-            let _ = if reduce.get() {
-                root.set_attribute("data-motion", "reduced")
-            } else {
-                root.remove_attribute("data-motion")
-            };
-        }
-    });
-
-    let app = use_app();
-    let theme = Signal::derive(move || app.prefs.with(|p| p.theme));
-    let still_style =
-        Signal::derive(move || app.prefs.with(theme::still_backdrop).unwrap_or_else(ramp));
-
-    view! {
-        <div class="absolute inset-0">
-            {move || {
-                if theme.get() == Theme::Amoled {
-                    view! { <div class="h-full w-full bg-black"></div> }.into_any()
-                } else if still.get() {
-                    view! { <div class="h-full w-full" style=move || still_style.get()></div> }.into_any()
-                } else {
-                    view! {
-                        <BackgroundGradientAnimation
-                            palette=PALETTE
-                            container_class=format!("h-full w-full {}", theme::BACKDROP_CLASS)
-                        >
-                            <span class="hidden"></span>
-                        </BackgroundGradientAnimation>
-                    }
-                        .into_any()
-                }
-            }}
-        </div>
-    }
 }
 
 #[component]

@@ -137,3 +137,19 @@ html[data-motion="reduced"] *::after {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
 }
+
+/* The backdrop's grain (backdrop.rs). Its colours end up a step or two of
+   brightness apart once the shell has dimmed them, which shows as contour
+   lines; a fixed speckle breaks those up. It is plain alpha on purpose: a
+   blend mode would be a compositor pass of its own, over the whole window,
+   on every frame the backdrop paints. */
+.app-backdrop::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    opacity: 0.07;
+    background: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20width='192'%20height='192'%3E%3Cfilter%20id='n'%3E%3CfeTurbulence%20type='fractalNoise'%20baseFrequency='0.8'%20numOctaves='2'%20stitchTiles='stitch'/%3E%3CfeColorMatrix%20values='0%200%200%200%201%200%200%200%200%201%200%200%200%200%201%201.6%200%200%200%20-0.45'/%3E%3C/filter%3E%3Crect%20width='192'%20height='192'%20filter='url(%23n)'/%3E%3C/svg%3E")
+        repeat;
+    background-size: 192px 192px;
+}

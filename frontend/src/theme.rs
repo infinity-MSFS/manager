@@ -5,16 +5,15 @@
 //!
 //! Every accent utility reads `--ac-200` … `--ac-900` (see `style/app.css`),
 //! so a custom accent is one ramp computed from the chosen colour and set
-//! on `:root`. The animated backdrop takes its palette as inline CSS
-//! variables on its container; a custom theme overrides those from a
-//! stylesheet with `!important`, which outranks inline declarations.
+//! on `:root`. The backdrop is painted from [`backdrop`]'s colours: the
+//! brand's, or a set drawn from the accent or the custom theme's colour.
 
 use infinity_ipc::dto::{Preferences, Theme};
 use leptos::prelude::*;
 
+use crate::brand;
+
 const STYLE_ID: &str = "infinity-theme";
-/// Class on the backdrop container the custom palette targets.
-pub(crate) const BACKDROP_CLASS: &str = "app-backdrop";
 
 /// Ramp steps and the lightness each sits at, close to Tailwind's emerald.
 const RAMP: [(u16, f64); 7] = [
@@ -47,10 +46,6 @@ impl Rgb {
 
     fn channels(self) -> String {
         format!("{} {} {}", self.0, self.1, self.2)
-    }
-
-    fn commas(self) -> String {
-        format!("{}, {}, {}", self.0, self.1, self.2)
     }
 
     /// Hue in degrees, saturation and lightness in `0..=1`.
@@ -105,30 +100,35 @@ pub(crate) fn accent_ramp(accent: Rgb) -> String {
         .join(" ")
 }
 
-/// Backdrop variables for the custom theme, drawn from one colour the way
-/// the brand palette is drawn from emerald.
-pub(crate) fn custom_backdrop(base: Rgb) -> String {
-    let (h, s, _) = base.hsl();
-    let at = |dh: f64, ds: f64, l: f64| Rgb::from_hsl(h + dh, s * ds, l);
-    let start = at(0.0, 0.8, 0.07);
-    format!(
-        "--gradient-background-start: rgb({}) !important; \
-         --gradient-background-end: rgb(0, 0, 0) !important; \
-         --first-color: {} !important; --second-color: {} !important; \
-         --third-color: {} !important; --fourth-color: {} !important; \
-         --fifth-color: {} !important;",
-        start.commas(),
-        at(0.0, 1.0, 0.52).commas(),
-        at(0.0, 0.3, 0.92).commas(),
-        at(0.0, 1.0, 0.40).commas(),
-        at(14.0, 1.0, 0.50).commas(),
-        at(-12.0, 0.8, 0.68).commas(),
-    )
+/// What the backdrop is painted from: the colour its gradient starts at (it
+/// ends in black) and the five lights that drift over it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct BackdropColours {
+    pub(crate) start: Rgb,
+    pub(crate) lights: [Rgb; 5],
 }
 
-/// The colour the backdrop is drawn from: the custom theme's own colour,
-/// else the accent. `None` keeps the brand gradient (and AMOLED has none).
-fn backdrop_base(prefs: &Preferences) -> Option<Rgb> {
+impl BackdropColours {
+    /// Drawn from one colour the way the brand's are drawn from emerald.
+    fn from_colour(base: Rgb) -> Self {
+        let (h, s, _) = base.hsl();
+        let at = |dh: f64, ds: f64, l: f64| Rgb::from_hsl(h + dh, s * ds, l);
+        Self {
+            start: at(0.0, 0.8, 0.07),
+            lights: [
+                at(0.0, 1.0, 0.52),
+                at(0.0, 0.3, 0.92),
+                at(0.0, 1.0, 0.40),
+                at(14.0, 1.0, 0.50),
+                at(-12.0, 0.8, 0.68),
+            ],
+        }
+    }
+}
+
+/// The backdrop's colours: drawn from the custom theme's own colour, else
+/// from the accent, else the brand's. AMOLED has no backdrop.
+pub(crate) fn backdrop(prefs: &Preferences) -> Option<BackdropColours> {
     let hex = match prefs.theme {
         Theme::Amoled => return None,
         Theme::Custom => prefs
@@ -137,17 +137,10 @@ fn backdrop_base(prefs: &Preferences) -> Option<Rgb> {
             .or(prefs.accent_color.as_deref()),
         Theme::Dark => prefs.accent_color.as_deref(),
     };
-    hex.and_then(Rgb::parse)
-}
-
-/// The reduced-motion backdrop; `None` uses the brand's.
-pub(crate) fn still_backdrop(prefs: &Preferences) -> Option<String> {
-    let (h, s, _) = backdrop_base(prefs)?.hsl();
-    let start = Rgb::from_hsl(h, s * 0.8, 0.07);
-    Some(format!(
-        "background: linear-gradient(40deg, rgb({}), rgb(0, 0, 0));",
-        start.commas()
-    ))
+    Some(
+        hex.and_then(Rgb::parse)
+            .map_or(brand::BACKDROP, BackdropColours::from_colour),
+    )
 }
 
 /// The stylesheet for a set of preferences.
@@ -155,12 +148,6 @@ pub(crate) fn stylesheet(prefs: &Preferences) -> String {
     let mut css = String::new();
     if let Some(accent) = prefs.accent_color.as_deref().and_then(Rgb::parse) {
         css.push_str(&format!(":root {{ {} }}\n", accent_ramp(accent)));
-    }
-    if let Some(base) = backdrop_base(prefs) {
-        css.push_str(&format!(
-            ".{BACKDROP_CLASS} {{ {} }}\n",
-            custom_backdrop(base)
-        ));
     }
     css
 }
@@ -236,7 +223,7 @@ mod tests {
     }
 
     #[test]
-    fn stylesheet_follows_the_preferences() {
+    fn stylesheet_follows_the_accent() {
         let mut prefs = Preferences::default();
         assert!(
             stylesheet(&prefs).is_empty(),
@@ -246,28 +233,37 @@ mod tests {
         prefs.accent_color = Some("#7c3aed".into());
         let css = stylesheet(&prefs);
         assert!(css.contains(":root"));
-        assert!(
-            css.contains(BACKDROP_CLASS),
+        assert!(css.contains("--ac-400:"));
+
+        prefs.accent_color = Some("not a colour".into());
+        assert!(stylesheet(&prefs).is_empty());
+    }
+
+    #[test]
+    fn backdrop_follows_the_preferences() {
+        let mut prefs = Preferences::default();
+        assert_eq!(backdrop(&prefs), Some(brand::BACKDROP));
+
+        prefs.accent_color = Some("#7c3aed".into());
+        assert_eq!(
+            backdrop(&prefs),
+            Some(BackdropColours::from_colour(Rgb(124, 58, 237))),
             "the dark gradient follows the accent"
         );
 
         prefs.theme = Theme::Custom;
         prefs.theme_accent = Some("#ff0000".into());
-        let red = custom_backdrop(Rgb(255, 0, 0));
-        assert!(
-            stylesheet(&prefs).contains(&red),
+        assert_eq!(
+            backdrop(&prefs),
+            Some(BackdropColours::from_colour(Rgb(255, 0, 0))),
             "custom uses its own colour"
         );
 
         prefs.theme = Theme::Amoled;
-        assert!(
-            !stylesheet(&prefs).contains(BACKDROP_CLASS),
-            "AMOLED stays black"
-        );
-        assert_eq!(still_backdrop(&prefs), None);
+        assert_eq!(backdrop(&prefs), None, "AMOLED stays black");
 
         prefs.theme = Theme::Dark;
         prefs.accent_color = Some("not a colour".into());
-        assert!(stylesheet(&prefs).is_empty());
+        assert_eq!(backdrop(&prefs), Some(brand::BACKDROP));
     }
 }

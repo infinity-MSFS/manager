@@ -4,6 +4,7 @@
 #![allow(unreachable_pub)]
 
 mod app;
+mod backdrop;
 mod brand;
 mod configurator;
 pub mod editorial;
